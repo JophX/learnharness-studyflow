@@ -29,7 +29,7 @@ import type { ArtifactPartProps, DemoResult } from "@/src/core";
 // ─── bridge injection + message handling (pure, testable) ───────────────────
 
 export const DEMO_BRIDGE_SCRIPT = `<script>(function(){
-var send=function(m){try{parent.postMessage(m,"*")}catch(e){}};
+var send=function(m){try{parent.postMessage(m,"*")}catch(e){/* the host page is gone: nobody to tell */}};
 var post=function(){
 var b=document.body;
 if(!b){send({type:"demo-resize",height:document.documentElement.scrollHeight});return}
@@ -154,7 +154,7 @@ function DemoFrame({
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ input: { messageId, inverted: next } }),
-		}).catch(() => {});
+		}).catch(() => {}); // best-effort: the flip is already shown; only remembering it for the next open is lost
 	};
 	const srcDoc = useMemo(() => buildDemoSrcDoc(html), [html]);
 

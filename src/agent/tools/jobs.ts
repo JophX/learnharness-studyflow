@@ -49,6 +49,9 @@ export const demoInputSchema = Type.Object({
 			"Precise brief for the builder: the concept, the parameters/controls and what each does, the interactions, and the visual style. " +
 			"The builder sees NOTHING else of the lesson — include everything it needs, including necessary formulas and constants.",
 	}),
+	discovery: Type.String({ minLength: 1, description: "The one thing the learner should find by operating it, and what they believe before finding it." }),
+	theirWords: Type.String({ minLength: 1, description: "Their own words and analogies from mind_read, quoted, and which on-screen thing each one names. Say 'none yet' only if the notes truly have nothing." }),
+	steps: Type.String({ minLength: 1, description: "The specific things to try, in order, and what each should show. Include the case that exposes a wrong picture they hold." }),
 });
 
 export const visualInputSchema = Type.Object({
@@ -76,6 +79,16 @@ export const pdfInputSchema = Type.Object({
 	}),
 });
 
+/** The builder gets one brief; a field that is absent adds nothing to it. */
+function demoBrief(raw: { brief: string; discovery?: string; theirWords?: string; steps?: string }): string {
+	return [
+		raw.brief,
+		raw.discovery && `THE DISCOVERY: ${raw.discovery}`,
+		raw.theirWords && `THE LEARNER'S OWN WORDS, to use as labels beside the standard terms: ${raw.theirWords}`,
+		raw.steps && `THE STEPS for "Try this": ${raw.steps}`,
+	].filter(Boolean).join("\n\n");
+}
+
 /**
  * The per-call dispatch: create the job (idempotent by toolCallId), fire the
  * runner, and return the ack. Shared by all three tools — only kind differs.
@@ -94,8 +107,8 @@ function dispatch(
 }
 
 const RESEARCH_ACK =
-	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
-	"The researched brief arrives as a new message when ready and the lesson resumes from it; cite its sources when you use them.";
+	"This call is fire-and-forget: do not wait or poll. Say once, in a sentence, what you are looking up, and give the learner ONE thing to do or answer meanwhile (nothing more if this turn already has one): no second question, no second card, no re-asking. " +
+	"The researched brief arrives as a new message when ready: deliver it then in one message and cite its sources. If the lookup fails, say so once and ask nothing new.";
 const DEMO_ACK =
 	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
 	"The tested demo arrives as a new message when ready and is rendered in the lesson; teach with it then.";
@@ -155,7 +168,7 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 			label: "demo",
 			description: DEMO_DESCRIPTION,
 			parameters: demoInputSchema,
-			execute: serverExecute("demo", demoInputSchema, (input, { toolCallId }) => dispatch(ctx, "demo", toolCallId, DEMO_ACK, input)),
+			execute: serverExecute("demo", demoInputSchema, (raw, { toolCallId }) => dispatch(ctx, "demo", toolCallId, DEMO_ACK, { title: raw.title, brief: demoBrief(raw) })),
 		},
 		visual: {
 			name: "visual",

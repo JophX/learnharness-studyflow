@@ -9,17 +9,17 @@ import { resolveSettings } from "../src/core/settings-resolution.ts";
 import { parseDictationSettingsBody } from "../src/server/settings-body.ts";
 
 describe("Nova-3 dictation language contract", () => {
-	it("offers monolingual languages/locales and a distinct multilingual mode", () => {
-		assert.equal(DICTATION_LANGUAGES[0]?.code, "multi");
+	it("offers one language at a time: no multilingual mode", () => {
+		assert.equal(DICTATION_LANGUAGES.some((item) => (item.code as string) === "multi"), false);
 		assert.equal(new Set(DICTATION_LANGUAGES.map((item) => item.code)).size, DICTATION_LANGUAGES.length);
-		for (const code of ["en", "fr", "ru", "sv", "pl", "en-GB", "pt-BR", "zh-Hant", "ar-EG", "multi"]) {
+		for (const code of ["en", "fr", "ru", "sv", "pl", "en-GB", "pt-BR", "zh-Hant", "ar-EG"]) {
 			assert.ok(isDictationLanguage(code), code);
 		}
 		// Xhosa and Zulu are documented for multi, not monolingual Nova-3.
-		for (const code of ["xh", "zu", "en-CA", "auto", "xx", "pl&model=other", null, 3]) {
+		for (const code of ["multi", "xh", "zu", "en-CA", "auto", "xx", "pl&model=other", null, 3]) {
 			assert.equal(isDictationLanguage(code), false, String(code));
 		}
-		const labels = DICTATION_LANGUAGES.slice(1).map((item) => item.label);
+		const labels = DICTATION_LANGUAGES.map((item) => item.label);
 		assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b, "en")));
 	});
 
@@ -37,7 +37,7 @@ describe("Nova-3 dictation language contract", () => {
 	it("old records default to English and explicit preferences resolve without a migration", () => {
 		assert.equal(resolveSettings(null).dictation.language, "en");
 		assert.equal(resolveSettings({ version: 1 }).dictation.language, "en");
-		for (const language of ["pl", "multi", "en-GB"] as const) {
+		for (const language of ["pl", "sv", "en-GB"] as const) {
 			const record = sanitizeUserSettings({ version: 1, dictation: { language } });
 			assert.equal(record?.version, 1);
 			assert.equal(resolveSettings(record).dictation.language, language);
@@ -46,7 +46,7 @@ describe("Nova-3 dictation language contract", () => {
 
 	it("rejects invalid API values and drops invalid stored preferences", () => {
 		assert.deepEqual(parseDictationSettingsBody({}), { ok: true, settings: {} });
-		assert.deepEqual(parseDictationSettingsBody({ language: "multi" }), { ok: true, settings: { language: "multi" } });
+		assert.deepEqual(parseDictationSettingsBody({ language: "sv" }), { ok: true, settings: { language: "sv" } });
 		for (const value of [null, [], "pl", { language: "xx" }, { language: null }, { language: 3 }]) {
 			assert.equal(parseDictationSettingsBody(value).ok, false);
 		}

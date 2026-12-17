@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useLayoutEffect, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode } from "react";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
+import { plainDate } from "@/src/core/when";
 import { canMoveFolder, folderIsEmpty, fuzzyScore, placementOf, folderEntryCheck, type SourceEntrySelection, type OrganizationAction, type SourceDirectory } from "@/src/core";
 import type { ChainSort } from "./chain-table";
 import { chainRow } from "./chain-navigation";
@@ -111,6 +112,7 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 }) {
 	const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
 	const [draggedItem, setDraggedItem] = useState<{ kind: "source" | "folder"; id: string }>();
+	const [moveFailure, setMoveFailure] = useState("");
 	if (!directory) return <>{groups.map((g) => renderSource(g, 0))}</>;
 	const state = directory.organization;
 	const ids = new Set(directory.sources.map((s) => s.id));
@@ -154,7 +156,8 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 			if (!item || typeof item !== "object") return;
 			if ((item.kind !== "source" && item.kind !== "folder") || typeof item.id !== "string") return;
 			if (item.kind === "folder" && !canMoveFolder(state, item.id, parentId)) return;
-			void onAction({ action: "move", kind: item.kind, id: item.id, parentId }).catch(() => {});
+			setMoveFailure("");
+			void onAction({ action: "move", kind: item.kind, id: item.id, parentId }).catch((error) => setMoveFailure(`Could not move that: ${error instanceof Error ? error.message : String(error)} Nothing was changed; drag it again.`));
 		},
 	} : {};
 	const renderLevel = (parentId: string | null, depth: number): ReactNode => {
@@ -196,7 +199,7 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 					{onAction ? <EditableSourceName name={folder.name} onSave={(name) => onAction({ action: "rename-folder", id: folder.id, name })} />
 						: <span className="min-w-0 flex-1 truncate text-sm font-medium">{folder.name}</span>}
 					<span className="w-14 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{members.length}</span>
-					<span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{folder.createdAt.slice(0, 10)}</span>
+					<span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{plainDate(folder.createdAt)}</span>
 				</SourceDragRow>
 				{open && hasChildren && <div data-testid={`folder-thread-${folder.id}`} className="pointer-events-none absolute bottom-[8px] top-[23px] w-px bg-border/50" style={{ left: 37 + depth * 36 }} />}
 				{open && renderLevel(folder.id, depth + 1)}
@@ -210,6 +213,7 @@ export function SourceFolderTree<T extends TreeSource>({ groups, directory, quer
 			if (item && (item.kind === "source" || item.kind === "folder") && typeof item.id === "string") setDraggedItem(item);
 		} catch { /* An unrelated native text/file drag is not an organization move. */ }
 	}} onDragEnd={() => { setDropTarget(undefined); setDraggedItem(undefined); }}>
+		{moveFailure && <span role="alert" data-testid="source-move-failure" className="block px-3 py-1 text-xs text-red-400">{moveFailure}</span>}
 		<div>{renderLevel(null, 0)}</div>
 		{onAction && <div data-testid="source-root-drop" aria-label="Move outside folders" data-drop-active={dropTarget === null}
 			className={`min-h-16 flex-1 transition-colors ${dropTarget === null ? "bg-accent/30" : ""}`} {...dropProps(null)} />}

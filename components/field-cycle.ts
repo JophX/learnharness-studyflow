@@ -19,11 +19,16 @@ import { useEffect } from "react";
  */
 export function useFieldCycle(fields: () => readonly HTMLElement[]) {
 	useEffect(() => {
-		const onCycle = () => {
+		const onCycle = (ev: Event) => {
 			const list = fields().filter((el) => el.isConnected);
 			if (list.length === 0) return;
 			const active = document.activeElement;
 			const idx = active ? list.findIndex((el) => el === active || el.contains(active)) : -1;
+			// Outside the chain, only "nothing focused" navigates in; from any other control
+			// Tab keeps the browser's own focus order (F-A-13).
+			if (idx < 0 && active && active !== document.body) return;
+			const d = (ev as CustomEvent<{ handled: boolean } | null>).detail;
+			if (d) d.handled = true;
 			if (idx < 0) {
 				list[0]!.focus();
 				return;

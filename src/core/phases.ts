@@ -45,6 +45,7 @@ export type Phase3 = "probe" | "plan" | "teach";
  * calls) an output.
  */
 export interface PhaseMessage {
+	role?: string;
 	parts: ReadonlyArray<{ type: string; state?: string; input?: unknown; output?: unknown }>;
 }
 
@@ -61,21 +62,66 @@ function taggedNodeId(input: unknown): boolean {
 
 /** The phase at `upToIndex` (inclusive; default: the last message). */
 export function phaseAt3(messages: readonly PhaseMessage[], upToIndex?: number): Phase3 {
-	let phase: Phase3 = "probe";
+	const fold = newFold();
 	const last = Math.min(upToIndex ?? messages.length - 1, messages.length - 1);
 	for (let i = 0; i <= last; i++) {
-		phase = advance(phase, messages[i]?.parts);
+		fold.phase = advance(fold, messages[i]?.role, messages[i]?.parts);
 	}
-	return phase;
+	return fold.phase;
+}
+
+/** Fold state: the phase plus what the teaching-reply inference needs. */
+interface Fold {
+	phase: Phase3;
+	/** A plan_init has succeeded (the plan was presented). */
+	planned: boolean;
+	/** A learner message arrived after the plan was presented. */
+	replied: boolean;
+	/** The learner had already asked for the lesson (a text message, or the lesson-start marker) BEFORE the plan
+	 *  was drawn: that request is the go-ahead, so no confirmation turn is owed and the first question or
+	 *  spoken turn after the plan is teaching (a "Teach me this" concept lesson). */
+	requested: boolean;
+}
+
+function newFold(): Fold {
+	return { phase: "probe", planned: false, replied: false, requested: false };
+}
+
+/**
+ * Teaching reply: once the plan is presented and the learner has answered
+ * it, the next assistant message that SPEAKS (text) without re-drawing the
+ * plan is teaching, whether or not it poses a tagged question. Without this
+ * the header kept saying PLANNING through a whole lesson that explained in
+ * prose.
+ */
+function isTeachingReply(fold: Fold, role: string | undefined, hasText: boolean, redrawsPlan: boolean): boolean {
+	return fold.phase === "plan" && fold.planned && (fold.replied || fold.requested) && role === "assistant" && hasText && !redrawsPlan;
 }
 
 /** One message's advance of the phase (pure fold step). */
 function advance(
-	phase: Phase3,
+	fold: Fold,
+	role: string | undefined,
 	parts: ReadonlyArray<{ type: string; state?: string; input?: unknown; output?: unknown }> | undefined,
 ): Phase3 {
+	let phase = fold.phase;
 	if (!parts) return phase;
+	if (role === "user" && fold.planned) fold.replied = true;
+	if (role === "user" && fold.phase === "plan" && !fold.planned && parts.some((part) => {
+		const p: { type: string; text?: unknown; data?: { start?: unknown } } = part;
+		if (p.type === "text") return typeof p.text === "string" && p.text.trim() !== "";
+		return p.type === "data-probe-handoff" && p.data?.start === "lesson";
+	})) fold.requested = true;
+	const planOk = (part: { type: string; state?: string; output?: unknown }) =>
+		part.type === "tool-plan_init" && part.state === "output-available" &&
+		(part.output as { ok?: unknown } | null | undefined)?.ok !== false;
+	const redrawsPlan = parts.some((part) => part.type === "tool-plan_init");
+	const hasText = parts.some((part) => part.type === "text" && "text" in part && typeof part.text === "string" && part.text.trim() !== "");
+	if (isTeachingReply(fold, role, hasText, redrawsPlan)) return "teach";
 	for (const part of parts) {
+		// A chat the teacher runs from its first turn has no probe_done (core/chat-role.ts): its own plan is the probe's end.
+		if (phase === "probe" && planOk(part)) phase = "plan";
+		if (planOk(part)) fold.planned = true;
 		// STRICTLY SEQUENTIAL: probe → plan only via a concluded probe_done,
 		// plan → teach only via the first nodeId-tagged quiz CALL (the call,
 		// not its answer — an errored-and-retried call still proves teaching
@@ -86,10 +132,17 @@ function advance(
 		) {
 			phase = "plan";
 		}
+		// A request already in hand: the plan needs no confirmation, so a plain question posed right
+		// after it is the lesson's first step even though it carries no nodeId (the teacher may use
+		// ask_user_question for it).
+		if (phase === "plan" && fold.planned && fold.requested && part.type === "tool-ask_user_question") {
+			phase = "teach";
+		}
 		// plan → teach via the first nodeId-tagged quizzing CALL — quiz OR
 		// explain, whichever mechanic the settings armed (both carry nodeId).
+		// (Also from "probe": only the teacher has the tagged tools, so a chat born the teacher's reaches teaching the same way.)
 		if (
-			phase === "plan" &&
+			(phase === "plan" || phase === "probe") &&
 			(part.type === "tool-quiz" || part.type === "tool-explain") &&
 			taggedNodeId(part.input)
 		) {
@@ -146,10 +199,10 @@ export function teachStepIndex(
  */
 export function phaseTimeline(messages: readonly PhaseMessage[]): Phase3[] {
 	const out: Phase3[] = [];
-	let phase: Phase3 = "probe";
+	const fold = newFold();
 	for (let i = 0; i < messages.length; i++) {
-		phase = advance(phase, messages[i]?.parts);
-		out.push(phase);
+		fold.phase = advance(fold, messages[i]?.role, messages[i]?.parts);
+		out.push(fold.phase);
 	}
 	return out;
 }
@@ -165,21 +218,41 @@ import { probeDoneResultIds, type LhMessage } from "./native-messages.ts";
  *  shape). */
 export function phaseAt3Lh(messages: readonly LhMessage[], upToIndex?: number): Phase3 {
 	let phase: Phase3 = "probe";
+	let planned = false;
+	let replied = false;
+	let requested = false;
 	const last = Math.min(upToIndex ?? messages.length - 1, messages.length - 1);
 	const concluded = probeDoneResultIds(messages.slice(0, last + 1));
+	const planCalls = new Set<string>();
 	for (let i = 0; i <= last; i++) {
 		const m = messages[i]!;
 		const role = (m as { role?: string }).role;
 		if (role === "toolResult") {
 			if (phase === "probe" && concluded.has(m.id)) phase = "plan";
+			// A chat the teacher runs from its first turn has no probe_done (core/chat-role.ts): its clean plan_init ends the probe.
+			const r = m as { toolCallId?: string; toolName?: string; isError?: boolean; details?: { ok?: unknown } };
+			if (phase === "probe" && r.toolName === "plan_init" && planCalls.has(r.toolCallId ?? "") && !r.isError && r.details?.ok !== false) phase = "plan";
+		} else if (role === "user") {
+			if (planned) replied = true;
+			else if (phase === "plan") {
+				const c = (m as { content?: unknown }).content;
+				const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => (b as { text?: string }).text ?? "").join("") : "";
+				if (text.trim() !== "") requested = true;
+			}
 		} else if (role === "assistant") {
 			const content = (m as { content?: ReadonlyArray<{ type?: string; name?: string; arguments?: unknown }> }).content ?? [];
-			if (phase === "plan") {
+			const redrawsPlan = content.some((block) => block.type === "toolCall" && block.name === "plan_init");
+			for (const block of content) if (block.type === "toolCall" && block.name === "plan_init") planCalls.add(String((block as { id?: unknown }).id ?? ""));
+			const hasText = content.some((block) => block.type === "text" && typeof (block as { text?: unknown }).text === "string" && (block as { text: string }).text.trim() !== "");
+			if (phase === "plan" && planned && (replied || requested) && hasText && !redrawsPlan) phase = "teach";
+			if (redrawsPlan && phase !== "probe") planned = true;
+			// From "probe" too: only the teacher has the tagged tools, so a chat born the teacher's (no probe_done) teaches at its first.
+			if (phase === "plan" || phase === "probe") {
 				for (const block of content) {
 					if (
 						block.type === "toolCall" &&
-						(block.name === "quiz" || block.name === "explain") &&
-						taggedNodeId(block.arguments)
+						((block.name === "quiz" || block.name === "explain") && taggedNodeId(block.arguments) ||
+							(phase === "plan" && block.name === "ask_user_question" && requested && planned))
 					) {
 						phase = "teach";
 						break;

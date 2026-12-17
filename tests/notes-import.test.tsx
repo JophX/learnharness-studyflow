@@ -5,11 +5,29 @@ import { afterEach, it } from "node:test";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { MAX_IMPORT_BYTES, NotesImportControl, NotesImportErrors, NotesImportNotices, parseNotesImportResults, postNotesImport, useNotesImport, type NotesImportResult } from "../components/notes-import.tsx";
+import { NotesImportControl, NotesImportErrors, NotesImportNotices, parseNotesImportResults, postNotesImport, useNotesImport, type NotesImportResult } from "../components/notes-import.tsx";
 
 const dom = parseHTML("<html><body></body></html>");
 Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true });
 const originalFetch = globalThis.fetch;
+// Files now reach the server in chunks (/api/library/upload) and the import request names them. Tests keep answering the import with
+// the old multipart shape: this wrapper plays the upload endpoint, then hands the handler a FormData rebuilt from what was staged.
+let innerFetch: typeof fetch = originalFetch;
+const staged = new Map<string, string>();
+const stagedText = new Map<string, string>();
+Object.defineProperty(globalThis, "fetch", { configurable: true, get: () => (async (url: RequestInfo | URL, init?: RequestInit) => {
+	const u = String(url);
+	if (u.startsWith("/api/library/upload")) {
+		if (init?.method === "POST") { const { name } = JSON.parse(String(init.body)) as { name: string }; const id = `u${staged.size}`; staged.set(id, name); return Response.json({ id, offset: 0 }); }
+		if (init?.method === "PUT") { const q = new URL(u, "http://x").searchParams; stagedText.set(q.get("id")!, (stagedText.get(q.get("id")!) ?? "") + await (init.body as Blob).text()); return Response.json({ offset: Number(q.get("offset")) + (init.body as Blob).size }); }
+	}
+	if (u === "/api/graph/import" && typeof init?.body === "string") {
+		const form = new FormData();
+		for (const { id, path } of (JSON.parse(init.body) as { uploads: { id: string; path: string }[] }).uploads) { form.append("files", new File([stagedText.get(id) ?? ""], path.split("/").at(-1)!)); form.append("paths", path); }
+		return innerFetch(url, { ...init, body: form });
+	}
+	return innerFetch(url, init);
+}) as typeof fetch, set: (value: typeof fetch) => { innerFetch = value; } });
 let root: Root | undefined, host: HTMLDivElement | undefined;
 let current: ReturnType<typeof useNotesImport>;
 let starts = 0, finishes = 0;
@@ -120,24 +138,26 @@ it("PDF notices and failures survive per-file requests, in selection order", asy
 	globalThis.fetch = async (_url, init) => {
 		const file = (init!.body as FormData).get("files") as File;
 		return Response.json({ results: [{ ...completed(0, file.name), notice: file.name === "c.pdf" ? "Scanned pages may have errors." : undefined,
-			...(file.name === "a.pdf" ? { ok: false, outcome: "failed", error: "OCR not supported yet." } : {}) }] });
+			...(file.name === "a.pdf" ? { ok: false, outcome: "failed", error: "This PDF is a scan with no text. Add it to a course folder with Add files; there \"Read scanned pages\" has Claude read it." } : {}) }] });
 	};
 	await mount(); await submit([new File(["a"], "a.pdf"), new File(["b"], "b.md"), new File(["c"], "c.pdf")]);
-	assert.deepEqual(current.notices, ["c.pdf: Scanned pages may have errors."]); assert.deepEqual(current.errors, ["a.pdf: OCR not supported yet."]);
+	assert.deepEqual(current.notices, ["c.pdf: Scanned pages may have errors."]); assert.deepEqual(current.errors, ["a.pdf: This PDF is a scan with no text. Add it to a course folder with Add files; there \"Read scanned pages\" has Claude read it."]);
 });
-for (const [status, error] of [[413, "Too big. Max 25 MB."], [413, "Import request is too large. Select fewer files."], [400, "Could not read the upload. It may be incomplete; please select the files again."]] as const) it(`server refusal remains readable (${error})`, async () => {
+for (const [status, error] of [[413, "Too big: over 25 MB. Import fewer files at a time, or add big files to a course folder with Add files (up to 60 MB each)."], [413, "Import request is too large (over 25 MB). Select fewer files at a time."], [400, "Could not read the upload. It may be incomplete; please select the files again."]] as const) it(`server refusal remains readable (${error})`, async () => {
 	globalThis.fetch = async () => Response.json({ results: [], error }, { status });
 	await mount(); await submit();
 	assert.deepEqual(current.errors, files.map((file) => `${file.name}: Import request failed (HTTP ${status}): ${error} Check the graph before retrying.`));
 	assert.deepEqual(current.notices, []); assert.equal(current.importing, false);
 });
-it("25 MiB is per file, not per selection; oversized files fail locally while smaller siblings upload", async () => {
+it("there is no size limit: a big file is staged in chunks and imported like any other", async () => {
 	const sent: string[] = [];
-	globalThis.fetch = async (_url, init) => { const file = (init!.body as FormData).get("files") as File; sent.push(file.name); return Response.json({ results: [completed(0, file.name)] }); };
+	const chunks: number[] = [];
+	const wrapped = globalThis.fetch;
+	globalThis.fetch = async (url, init) => { if (String(url).startsWith("/api/library/upload") && init?.method === "PUT") chunks.push((init.body as Blob).size); const file = (init?.body as FormData | undefined)?.get?.("files") as File | undefined; if (file) sent.push(file.name); return Response.json({ results: [completed(0, file?.name ?? "big.pdf")] }); };
+	void wrapped;
 	await mount();
-	const half = new Uint8Array(MAX_IMPORT_BYTES / 2 + 1);
-	await submit([new File([new Uint8Array(MAX_IMPORT_BYTES + 1)], "textbook.pdf"), new File([half], "a.pdf"), new File([half], "b.pdf")]);
-	assert.deepEqual(sent, ["a.pdf", "b.pdf"]); assert.deepEqual(current.errors, ["textbook.pdf: Too big. Max 25 MB."]);
+	await submit([new File([new Uint8Array(30 * 1024 * 1024)], "textbook.pdf")]);
+	assert.deepEqual(sent, ["textbook.pdf"]); assert.deepEqual(current.errors, []);
 });
 it("picker stays enabled during imports, offers Files/Folder, and keeps PDF support", () => {
 	const html = renderToStaticMarkup(<NotesImportControl importing onImportFiles={() => {}} />);

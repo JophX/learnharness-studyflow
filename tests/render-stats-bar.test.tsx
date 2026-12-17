@@ -28,6 +28,12 @@ function turn(over: Partial<TurnUsage> = {}): TurnUsage {
 }
 
 describe("stats bar", () => {
+	it("quiet (learner view in a session): no token/cost summary, picker hidden but mounted", () => {
+		const html = renderToStaticMarkup(<StatsBar turns={[]} chatId="c1" quiet />);
+		assert.ok(!html.includes('data-testid="stats-summary"'), "no token meter");
+		assert.match(html, /<div hidden=""[^>]*>.*data-testid="stats-model"/s, "picker mounted inside a hidden wrapper");
+	});
+
 	it("renders NOTHING on the left when there are no turns yet (owner, wave 7 sweep)", () => {
 		const html = renderToStaticMarkup(
 			<StatsBar turns={[]} />,

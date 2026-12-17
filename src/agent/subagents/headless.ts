@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { PATHS } from "../../../config.ts";
 import { standardFontsDir } from "./pdf-ops";
 
 /**
@@ -26,6 +27,8 @@ export interface DemoRunResult {
 	pageErrors: string[];
 	/** Network requests that failed (CDN scripts that didn't load, …). */
 	failedRequests: string[];
+	/** What a learner would hit: no guided steps, sideways overflow, dead controls. */
+	usability?: string[];
 	/** Value of the optional probe expression, when requested and successful. */
 	probeResult?: unknown;
 	/** True when nothing above recorded anything. */
@@ -38,6 +41,30 @@ export interface RunDemoOptions {
 	/** Optional JS expression evaluated in the page after settling; its value
 	 * is returned to the builder so it can assert on internal state. */
 	probe?: string;
+	/** Demos need a data-try list of steps (default true); labs never carry one, so they pass false. */
+	guidedSteps?: boolean;
+}
+
+export interface CaptureLabOptions { settleMs?: number }
+/** What the chat's lab frame gives a lab: the chat column is max-w 46rem (736px) with 24px padding, the card has 16px padding and a 1px border, the iframe a 1px border (components/chat.tsx, components/artifacts/lab-frame.tsx). */
+export const LAB_FRAME_WIDTH = 652;
+/** The frame starts 420px tall, then follows the page's content height (demo-card's resize bridge), clamped like reduceDemoBridgeState. */
+export const LAB_FRAME_START_HEIGHT = 420;
+export const LAB_FRAME_MIN_HEIGHT = 80;
+export const LAB_FRAME_MAX_HEIGHT = 2400;
+/** The same measure as DEMO_BRIDGE_SCRIPT, run inside the page. */
+export const LAB_CONTENT_HEIGHT_JS = `(() => { const b = document.body; if (!b) return document.documentElement.scrollHeight; let h = Math.max(b.scrollHeight, b.getBoundingClientRect().height); const cs = getComputedStyle(b); h += (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0); return Math.ceil(h); })()`;
+export const clampLabFrameHeight = (h: number): number => Math.min(Math.max(Math.round(h), LAB_FRAME_MIN_HEIGHT), LAB_FRAME_MAX_HEIGHT);
+export interface LabCapture {
+	startDark: Buffer;
+	/** After the builder's own scripted interaction (window.lab.interact) or, failing that, the first slider moved. Null when nothing could be operated. */
+	afterDark: Buffer | null;
+	startLight: Buffer;
+	/** How the second picture was produced. */
+	interaction: "builder-script" | "first-slider" | "none";
+	pageErrors: string[];
+	/** The size of every picture: the lab frame as the chat sizes it (content height at the chat column's width). */
+	frame?: { width: number; height: number };
 }
 
 export interface RenderSvgOptions {
@@ -65,6 +92,8 @@ export interface HeadlessApi {
 	unavailableReason(): string | null;
 	/** Execute HTML in a browser, capture errors, optionally probe. */
 	runDemo(html: string, opts?: RunDemoOptions): Promise<DemoRunResult>;
+	/** What a learner SEES of a lab: the start state in dark and light, and the state after one scripted interaction. Optional so fakes need not carry it. */
+	captureLab?(html: string, opts?: CaptureLabOptions): Promise<LabCapture>;
 	/** Rasterize an SVG to a PNG buffer (for verify-by-looking). */
 	renderSvg(svg: string, opts?: RenderSvgOptions): Promise<Buffer>;
 	/** Render PDF pages to PNGs natively (pdfjs + Skia) for the pdf-reader. */
@@ -179,7 +208,7 @@ async function connectBrowserService(): Promise<import("puppeteer-core").Browser
 		// flagless it would open Electron's default app instead of our shell.
 		const appArgs = process.versions.electron ? ["--browser-service"] : [
 			// src/agent/subagents → repo root
-			path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".."),
+			PATHS.root,
 			"--browser-service",
 		];
 		const proc = spawn(binary, appArgs, {
@@ -236,10 +265,11 @@ async function connectBrowserService(): Promise<import("puppeteer-core").Browser
  *  so concurrent jobs queue here instead of fighting over one webContents. */
 let helperPageChain: Promise<unknown> = Promise.resolve();
 
-async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => Promise<T>): Promise<T> {
+async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => Promise<T>, opts: { screenshots?: boolean } = {}): Promise<T> {
 	// Helper first (owner ruling 2026-10-10: the app's own Chromium primary,
 	// system Chrome fallback) — deterministic across users, zero install.
-	const helper = await connectBrowserService();
+	// Screenshots need a window that paints: the helper's hidden page never answers a capture, so system Chrome goes first for them.
+	const helper = opts.screenshots && resolveChromeExecutablePath() ? null : await connectBrowserService();
 	if (helper) {
 		const run = async (): Promise<T> => {
 			const pages = await helper.pages();
@@ -282,6 +312,73 @@ function tempDir(prefix: string): string {
 
 // ─── Demo execution ──────────────────────────────────────────────────────────
 
+/** A fingerprint of everything visible: text, control values, SVG geometry, canvas pixels. */
+const SNAPSHOT = `(() => {
+	const parts = [document.body.innerText];
+	for (const el of document.querySelectorAll("input,select,textarea")) parts.push(el.value);
+	for (const el of document.querySelectorAll("svg")) parts.push(el.outerHTML);
+	for (const el of document.querySelectorAll("canvas")) { try { parts.push(el.toDataURL()); } catch {} }
+	return parts.join("|");
+})()`;
+
+/** Uses the demo the way a learner would: are the guided steps there, does it fit, does each control do something? */
+async function checkUsability(page: import("puppeteer-core").Page, guidedSteps = true): Promise<string[]> {
+	const problems: string[] = [];
+	const steps = !guidedSteps ? 3 : await page.evaluate(`(() => {
+		const box = document.querySelector("[data-try]");
+		return box ? box.querySelectorAll("li").length || box.innerText.split("\\n").filter((l) => l.trim()).length - 1 : -1;
+	})()`) as number;
+	if (steps < 0) problems.push('No "Try this" steps: add an element with the attribute data-try holding the numbered steps.');
+	else if (steps < 3) problems.push(`The data-try element has only ${steps} step(s); it needs at least 3.`);
+
+	for (const width of [760, 400]) {
+		await page.setViewport({ width, height: 900 });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		const over = await page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") as number;
+		if (over > 1) problems.push(`At ${width}px wide the page overflows sideways by ${over}px.`);
+	}
+	await page.setViewport({ width: 760, height: 900 });
+	const tall = await page.evaluate("document.documentElement.scrollHeight") as number;
+	if (tall > 1300) problems.push(`At 760px wide the page is ${tall}px tall; keep it under 1300px so the controls and what they change stay on screen together.`);
+
+	// Change one control, let it draw, compare. Each is put back afterwards where that is possible.
+	const controls = await page.evaluate(`(() => {
+		const all = [...document.querySelectorAll('input[type=range],select,button,input[type=checkbox],input[type=radio]')];
+		window.__lhControls = all;
+		return all.map((el) => (el.getAttribute("aria-label") || el.innerText || el.id || el.name || el.tagName).trim().slice(0, 40));
+	})()`) as string[];
+	if (controls.length === 0) problems.push("There are no controls: a demo must be something the learner operates.");
+	// A preset or reset already at the current state changes nothing, which is
+	// fine: anything dead on the first pass gets a second, after the others moved things.
+	const operate = async (i: number): Promise<boolean> => {
+		const before = await page.evaluate(SNAPSHOT) as string;
+		await page.evaluate(`(() => {
+			const el = window.__lhControls[${i}];
+			if (el.matches("input[type=range]")) {
+				const min = Number(el.min || 0), max = Number(el.max || 100), now = Number(el.value);
+				el.value = String(Math.abs(max - now) > Math.abs(now - min) ? max : min);
+				el.dispatchEvent(new Event("input", { bubbles: true }));
+				el.dispatchEvent(new Event("change", { bubbles: true }));
+			} else if (el.matches("select")) {
+				el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+				el.dispatchEvent(new Event("change", { bubbles: true }));
+			} else {
+				el.click();
+			}
+		})()`);
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		return (await page.evaluate(SNAPSHOT)) !== before;
+	};
+	const dead: number[] = [];
+	for (let i = 0; i < Math.min(controls.length, 24); i++) {
+		if (!(await operate(i))) dead.push(i);
+	}
+	for (const i of dead) {
+		if (!(await operate(i))) problems.push(`The control "${controls[i]}" changed nothing on screen.`);
+	}
+	return problems;
+}
+
 async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRunResult> {
 	const settleMs = opts.settleMs ?? 2000;
 	const dir = tempDir("lh-demo-");
@@ -291,6 +388,7 @@ async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRun
 	const consoleErrors: string[] = [];
 	const pageErrors: string[] = [];
 	const failedRequests: string[] = [];
+	const usability: string[] = [];
 	let probeResult: unknown;
 	let probed = false;
 
@@ -305,6 +403,7 @@ async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRun
 		try {
 			await page.goto(pathToFileURL(file).href, { waitUntil: "load", timeout: 30_000 });
 			await new Promise((resolve) => setTimeout(resolve, settleMs));
+			usability.push(...(await checkUsability(page, opts.guidedSteps !== false)));
 			if (opts.probe) {
 				try {
 					probeResult = await page.evaluate(opts.probe);
@@ -329,9 +428,73 @@ async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRun
 		consoleErrors,
 		pageErrors,
 		failedRequests,
+		usability,
 		...(probed ? { probeResult } : {}),
-		ok: consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0,
+		ok: consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0 && usability.length === 0,
 	};
+}
+
+/** Screenshots of a lab for the visual critic: start (dark), after one interaction (dark), start (light), each in the lab frame as the chat shows it: LAB_FRAME_WIDTH wide and as tall as the page's content (the frame resizes to it), so only real dead space shows. */
+async function captureLab(html: string, opts: CaptureLabOptions = {}): Promise<LabCapture> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([captureLabNow(html, opts), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("taking the lab screenshots timed out")), 60_000); })]);
+	} finally { if (timer) clearTimeout(timer); }
+}
+
+async function captureLabNow(html: string, opts: CaptureLabOptions): Promise<LabCapture> {
+	const settleMs = opts.settleMs ?? 600;
+	const dir = tempDir("lh-lab-shot-");
+	const file = path.join(dir, "lab.html");
+	fs.writeFileSync(file, html, "utf-8");
+	const pageErrors: string[] = [];
+	const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	try {
+		return await withBrowserPage(async (page) => {
+			page.on("pageerror", (err) => pageErrors.push(err instanceof Error ? err.message : String(err)));
+			let frameHeight = LAB_FRAME_START_HEIGHT;
+			/** Let the frame follow the content the way the chat's resize bridge does (a page sized by vh settles within a few steps, as in the chat). */
+			const fit = async () => {
+				for (let i = 0; i < 4; i++) {
+					const h = clampLabFrameHeight(Number(await page.evaluate(LAB_CONTENT_HEIGHT_JS)));
+					if (h === frameHeight) return;
+					frameHeight = h;
+					await page.setViewport({ width: LAB_FRAME_WIDTH, height: h });
+					await wait(150);
+				}
+			};
+			const shoot = async () => { await fit(); return providerSafePng(Buffer.from((await page.screenshot({ fullPage: false, type: "png" })) as Buffer)); };
+			const open = async (scheme: "dark" | "light") => {
+				await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+				frameHeight = LAB_FRAME_START_HEIGHT;
+				await page.setViewport({ width: LAB_FRAME_WIDTH, height: frameHeight });
+				await page.goto(pathToFileURL(file).href, { waitUntil: "load", timeout: 30_000 });
+				await wait(settleMs);
+			};
+			try {
+				await open("dark");
+				const startDark = await shoot();
+				const how = (await page.evaluate(`(async () => {
+					if (window.lab && typeof window.lab.interact === "function") { await window.lab.interact(); return "builder-script"; }
+					const r = document.querySelector("input[type=range]");
+					if (!r) return "none";
+					const min = Number(r.min || 0), max = Number(r.max || 100), now = Number(r.value);
+					r.value = String(Math.abs(max - now) > Math.abs(now - min) ? max : min);
+					r.dispatchEvent(new Event("input", { bubbles: true })); r.dispatchEvent(new Event("change", { bubbles: true }));
+					return "first-slider";
+				})()`).catch((err: unknown) => { pageErrors.push(`interact failed: ${err instanceof Error ? err.message : String(err)}`); return "none"; })) as LabCapture["interaction"];
+				await wait(400);
+				const afterDark = how === "none" ? null : await shoot();
+				await open("light");
+				const startLight = await shoot();
+				return { startDark, afterDark, startLight, interaction: how, pageErrors, frame: { width: LAB_FRAME_WIDTH, height: frameHeight } };
+			} finally {
+				await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "" }]).catch(() => {});
+			}
+		}, { screenshots: true });
+	} finally {
+		try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
+	}
 }
 
 // ─── SVG rasterization ───────────────────────────────────────────────────────
@@ -586,6 +749,7 @@ export const realHeadless: HeadlessApi = {
 		return browserServiceBinary() === null && resolveChromeExecutablePath() === null ? NO_CHROME_MESSAGE : null;
 	},
 	runDemo,
+	captureLab,
 	renderSvg,
 	renderPdfPages,
 };

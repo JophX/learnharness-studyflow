@@ -37,11 +37,15 @@ import {
 	useIsCodeFenceIncomplete,
 } from "streamdown";
 import type { ExtraProps } from "streamdown";
-import { MERMAID_FONT_SIZE, renderMermaid } from "@/components/mermaid-render";
+import { renderMermaid } from "@/components/mermaid-render";
+import { chartFit, toTopDown, type ChartFit } from "@/components/mermaid-fit";
 import { MermaidError } from "@/components/mermaid-error";
+import { SvgImage } from "@/components/artifacts/svg-image";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useSessionMermaid } from "@/components/session-overlay";
 import { Hint } from "@/components/ui/hint";
+import Link from "next/link";
+import { isAppLink } from "@/src/core/companion";
 
 // ─── The one affordance: the hover-reveal corner copy ────────────────────────
 
@@ -101,7 +105,7 @@ export function CopyCorner({
 				type="button"
 				aria-label={label}
 				data-testid="md-copy"
-				className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/md:opacity-100"
+				className="flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/md:opacity-100"
 				onClick={(e) => {
 					blurAfterPointerClick(e);
 					void copyText(getText()).then((ok) => {
@@ -144,29 +148,38 @@ function MermaidInline({ chart }: { chart: string }) {
 	const [attempt, setAttempt] = useState(0);
 	const overlay = useSessionMermaid();
 	const incomplete = useIsCodeFenceIncomplete();
-	// The font-parity cap (owner rule, 2026-09-19): the house CSS
-	// (`max-width: 100% !important`) overrides mermaid's own natural-size cap,
-	// so a chart would otherwise stretch to the full column and render its
-	// text larger than the session's own text. Cap the holder at the width
-	// where the chart's 16px base font lands at the SESSION font (measured
-	// live from the wrapper — --lh-prose-size today): a chart may shrink to
-	// fit the column, but never blow its text up past the chat's.
-	const holderRef = useRef<HTMLDivElement>(null);
-	const [capW, setCapW] = useState<number | null>(null);
+	// Where the chart sits (components/mermaid-fit.ts, the ONE rule): its text is never smaller than the session's. It is drawn
+	// at its natural size scaled to the session font; wider than the column, a left-to-right flowchart is drawn again top-down
+	// once, and whatever is still wider scrolls sideways inside its own frame. It never shrinks to fit (10 Nov: a 7-box
+	// flowchart came out with 5 px labels).
+	const frameRef = useRef<HTMLDivElement>(null);
+	const [topDown, setTopDown] = useState(false);
+	const [fit, setFit] = useState<Exclude<ChartFit, { mode: "top-down" }> | null>(null);
+	const source = topDown ? toTopDown(chart) : chart;
+	useEffect(() => setTopDown(false), [chart]);
 	useEffect(() => {
-		if (!svg || !holderRef.current) return;
-		const fs = Number.parseFloat(getComputedStyle(holderRef.current).fontSize);
-		if (!Number.isFinite(fs) || fs <= 0) return;
-		const { w } = chartSize(svg);
-		setCapW((w * fs) / MERMAID_FONT_SIZE);
-	}, [svg]);
+		const frame = frameRef.current;
+		if (!svg || !frame) return;
+		const decide = () => {
+			const fs = Number.parseFloat(getComputedStyle(frame).fontSize);
+			if (!Number.isFinite(fs) || fs <= 0 || frame.clientWidth <= 0) return;
+			const next = chartFit(chartSize(svg).w, frame.clientWidth, fs, { chart, alreadyTopDown: topDown });
+			if (next.mode === "top-down") setTopDown(true);
+			else setFit(next);
+		};
+		decide();
+		const ro = new ResizeObserver(decide);
+		ro.observe(frame);
+		return () => ro.disconnect();
+	}, [svg, chart, topDown]);
 
 	useEffect(() => {
 		if (incomplete) return;
 		let cancelled = false;
 		setSvg(null);
 		setError(null);
-		renderMermaid(chart)
+		setFit(null);
+		renderMermaid(source)
 			.then((s) => {
 				if (!cancelled) setSvg(s);
 			})
@@ -176,7 +189,7 @@ function MermaidInline({ chart }: { chart: string }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [chart, attempt, incomplete]);
+	}, [source, attempt, incomplete]);
 
 	if (incomplete || (svg === null && error === null)) {
 		return (
@@ -191,13 +204,14 @@ function MermaidInline({ chart }: { chart: string }) {
 	return (
 		// data-streamdown="mermaid" keeps the house CSS hook (the svg
 		// max-width rule in globals.css) alive for this app-owned block.
-		<div data-testid="md-mermaid" data-streamdown="mermaid" className="group/md relative my-4">
-			<div
-				ref={holderRef}
-				className="mx-auto flex w-full justify-center"
-				style={capW === null ? undefined : { maxWidth: `${capW}px` }}
-				dangerouslySetInnerHTML={{ __html: svg ?? "" }}
-			/>
+		<div data-testid="md-mermaid" data-streamdown="mermaid" data-lh-fit={fit?.mode} className="group/md relative my-4">
+			<div ref={frameRef} data-testid="md-mermaid-frame" className="overflow-x-auto">
+				<div
+					className="mx-auto"
+					style={fit === null ? { visibility: "hidden" } : { width: `${fit.width}px` }}
+					dangerouslySetInnerHTML={{ __html: svg ?? "" }}
+				/>
+			</div>
 			<div className="absolute top-0 right-0 flex items-start gap-0.5">
 				<CopyCorner getText={() => chart} label="Copy diagram source" />
 				{overlay && (
@@ -211,7 +225,7 @@ function MermaidInline({ chart }: { chart: string }) {
 						type="button"
 						aria-label="Expand diagram"
 						data-testid="md-mermaid-expand"
-												className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/md:opacity-100"
+												className="flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/md:opacity-100"
 						onClick={(e) => {
 							blurAfterPointerClick(e);
 							overlay.openMermaid(chart);
@@ -222,6 +236,38 @@ function MermaidInline({ chart }: { chart: string }) {
 				</Hint>
 				)}
 			</div>
+		</div>
+	);
+}
+
+/** The largest ```svg fence drawn as a figure (a small hand-drawn picture, never a dump). */
+const SVG_FIGURE_MAX_CHARS = 40_000;
+
+/** The figure a ```svg fence draws, or null when its body is not one whole <svg> element (then it stays a code
+ *  block). `width` comes from the root's width, else its viewBox, held to 120-640 so a figure never fills a wide
+ *  column with huge labels nor shrinks to a stamp. Pure — exported for tests. */
+export function svgFigure(source: string): { svg: string; width: number } | null {
+	const svg = source.trim();
+	if (svg.length > SVG_FIGURE_MAX_CHARS || !/^<svg[\s>]/i.test(svg) || !/<\/svg>$/i.test(svg)) return null;
+	const root = /^<svg[^>]*>/i.exec(svg)?.[0] ?? "";
+	const attr = (name: string) => new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(root)?.[1];
+	const declared = Number.parseFloat(attr("width") ?? "");
+	const box = Number.parseFloat((attr("viewBox") ?? "").trim().split(/[\s,]+/)[2] ?? "");
+	const raw = Number.isFinite(declared) && declared > 0 ? declared : Number.isFinite(box) && box > 0 ? box : 360;
+	return { svg, width: Math.round(Math.min(640, Math.max(120, raw))) };
+}
+
+/** A ```svg fence (the teacher's own small picture, beside a question or in a message): drawn as an image through
+ *  SvgImage (a data URI: no scripts, no external loads, outside the app's CSS and ids) on a white card, so its dark
+ *  strokes read in both themes. While the fence streams, the quiet skeleton; a body that is not one svg element
+ *  falls back to the code block below. */
+function SvgFigure({ figure, source }: { figure: { svg: string; width: number }; source: string }) {
+	return (
+		<div data-testid="md-svg" className="group/md relative my-4 flex justify-center">
+			<div className="w-fit max-w-full overflow-hidden rounded-lg bg-white p-2">
+				<SvgImage svg={figure.svg} width={figure.width} className="block h-auto max-w-full" />
+			</div>
+			<CopyCorner className="absolute top-0 right-0" getText={() => source} label="Copy figure source" />
 		</div>
 	);
 }
@@ -251,6 +297,17 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 	const source = codeSource(children);
 
 	if (language === "mermaid") return <MermaidInline chart={source} />;
+	if (language === "svg") {
+		if (incomplete) {
+			return (
+				<div data-testid="md-svg" className="my-4 flex justify-center p-4" aria-busy="true">
+					<span className="inline-block size-4 animate-spin rounded-full border border-current border-b-2 text-muted-foreground" />
+				</div>
+			);
+		}
+		const figure = svgFigure(source);
+		if (figure) return <SvgFigure figure={figure} source={source} />;
+	}
 
 	const startMatch = /startLine=(\d+)/.exec(meta);
 	const startLine = startMatch ? Number.parseInt(startMatch[1]!, 10) : undefined;
@@ -463,7 +520,16 @@ export function MarkdownStrong(props: ComponentProps<"strong"> & ExtraProps) {
 	);
 }
 
+/** A link to a page of this app (the companion offers them) is a button that goes there; any other link opens outside. */
+function MarkdownLink({ href, children, node: _node, ...rest }: ComponentProps<"a"> & ExtraProps) {
+	if (href && isAppLink(href)) {
+		return <Link href={href} data-testid="app-link" className="my-1 mr-2 inline-flex items-center rounded-md border px-3 py-1.5 font-sans text-sm text-foreground no-underline hover:bg-accent">{children}</Link>;
+	}
+	return <a {...rest} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{children}</a>;
+}
+
 export const mdComponents = {
+	a: MarkdownLink,
 	code: MarkdownCode,
 	table: MarkdownTable,
 	span: MathDisplay,

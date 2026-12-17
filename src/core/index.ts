@@ -16,6 +16,11 @@
  */
 
 export * from "./contracts.ts";
+// The study library's word rules and highlighter: the reader marks terms with the extractor's own keys.
+export { findConceptSpans } from "./concept-extract.ts";
+export { answerCoverage } from "./answer-check.ts";
+export { guessLang, keysOf, type StudyLang } from "./study-text.ts";
+export { daysUntil, shortDate } from "./study-dates.ts";
 export { embedLearnerImage } from "./learner-image-svg.ts";
 export * from "./ports.ts";
 export * from "./chains.ts";
@@ -66,6 +71,7 @@ export * from "./fuzzy.ts";
 // the user-settings record's shape/sanitizer (pure) and its fully-resolved
 // view. Browser-safe — the Wave-4 panel imports these directly.
 export * from "./settings.ts";
+export * from "./default-models.ts";
 export * from "./file-access.ts";
 export * from "./dictation.ts";
 // graph-deletion.ts (wave 6): the whole module is PURE but storage-port
@@ -84,8 +90,12 @@ export * from "./session-navigation.ts";
 export * from "./auth-keys.ts";
 // keyboard.ts: the shortcut registry + binding normalization (pure, browser-safe).
 export * from "./keyboard.ts";
-export * from "./coverage.ts";
+// coverage.ts is deliberately NOT re-exported: it hashes with node:crypto, so a client component importing this
+// barrel dragged a Node built-in into the browser bundle (webpack: "UnhandledSchemeError node:crypto", 5 Nov).
+// Its only consumers are server-side and import "../core/coverage.ts" directly.
 // session-markdown.ts (2026-09-27 engine; first consumer 2026-10-06): the
 // ONE session→markdown formatter — the extractor's view and the user-facing
 // export share it. Pure, browser-safe.
 export * from "./session-markdown.ts";
+export * from "./lesson-page.ts";
+export * from "./concept-map.ts";

@@ -1432,9 +1432,10 @@ describe("prompt composition", () => {
 		const instructions = composeInstructions("teacher");
 		assert.ok(!instructions.includes("Prompt fragments"), "README content must not leak");
 		assert.ok(!instructions.includes("Rules for adding a fragment"), "README content must not leak (rules)");
-		// every numeric fragment DOES compose, verbatim, after the base prompt
+		// every numeric fragment DOES compose, verbatim: the learner's own words lead, the base prompt follows them
+		const lead = fs.readFileSync("src/agent/prompts/shared/00-learner.md", "utf-8").trim();
 		const base = fs.readFileSync("src/agent/system-prompt.md", "utf-8").trim();
-		assert.ok(instructions.startsWith(base), "base prompt first");
+		assert.ok(instructions.startsWith(`${lead}\n\n---\n\n${base}`), "the learner page first, then the base prompt");
 		for (const f of fs.readdirSync("src/agent/prompts").filter((f) => /^\d+-[\w.-]+\.md$/.test(f)).sort()) {
 			const body = fs.readFileSync(`src/agent/prompts/${f}`, "utf-8").trim();
 			assert.ok(instructions.includes(body), `fragment ${f} must compose verbatim`);
@@ -1446,30 +1447,26 @@ describe("prompt composition", () => {
 		// the T2a doctrine fragment (user-locked wording 2026-09-15): verbatim presence
 		for (const pin of [
 			"Answerable by reasoning from the session",
-			"Never just reciting your words back",
+			"Never your own words back",
 			"Prefer problems that apply the knowledge",
-			"Catch confusion early, and make it nameable",
+			"Make confusion nameable",
 		]) {
 			assert.ok(teacher.includes(pin), `teacher prompt lost the principle: ${pin}`);
 		}
 		// it loads in sorted fragment order: right after 20-teaching, before 30-jobs
 		assert.ok(
-			teacher.indexOf("Question principles") > teacher.indexOf("# Teach — one step at a time"),
+			teacher.indexOf("Question principles") > teacher.indexOf("# Teach: a lesson, one section at a time") && teacher.includes("# Teach: a lesson, one section at a time"),
 			"principles sit after the teaching loop",
 		);
-		// the prober's doctrine: the "no rush" framing is gone, quick measurement in
+		// the upstream probe doctrine is back (12 Nov, the review notes row 1): the course check measures with it
 		const prober = composeInstructions("prober");
-		assert.ok(!prober.includes("There is no rush"), "the old no-rush framing is retired");
-		assert.ok(
-			prober.includes("every wasted question is resolution the final map doesn't get"),
-			"the efficiency-is-resolution directive is in",
-		);
+		assert.ok(prober.includes("Binary-search every strand"), "the upstream probe doctrine composes into the prober");
 		assert.ok(!prober.includes("Question principles"), "the teach-phase fragment never composes into the prober");
 	});
 
 	it("the predict-check cycle composes into the teacher; the craft chunk reaches BOTH agents (owner 2026-10-03)", () => {
 		const teacher = composeInstructions("teacher");
-		// the cycle doctrine (28-predictions.md) — teacher-only
+		// the cycle doctrine (28-checks.md) — teacher-only
 		assert.ok(teacher.includes("predict → teach → check"), "the cycle line is in");
 		assert.ok(teacher.includes('The prediction (`type: "predict"`)'), "the prediction role section is in");
 		assert.ok(teacher.includes("Skip the prediction"), "the skip rule is in");
@@ -1481,19 +1478,17 @@ describe("prompt composition", () => {
 			["prober", prober],
 		] as const) {
 			assert.ok(prompt.includes("asymmetry"), `${name} carries the option craft (moved out of tool descriptions)`);
-			assert.ok(prompt.includes("TRANSCRIBED SPEECH"), `${name} reads dictated thinking leniently`);
+			assert.ok(prompt.includes("Their words come through dictation"), `${name} reads dictated thinking leniently`);
 			assert.ok(prompt.includes("thinkingWhileReading"), `${name} knows the reading channel`);
 		}
 		// the cycle is teach-phase doctrine — it never composes into the prober
 		assert.ok(!prober.includes("predict → teach → check"), "the teaching cycle stays out of the prober");
 	});
 
-	it("the sources-v0 prompt lines compose: read/pdf doctrine in the teacher, the read line in the prober", () => {
+	it("the sources-v0 prompt lines compose: read/pdf doctrine in the teacher", () => {
 		const teacher = composeInstructions("teacher");
 		assert.ok(teacher.includes("Learner source files"), "the teacher carries the source-files section");
 		assert.ok(teacher.includes("brief with page citations"), "the pdf brief's citation duty is stated");
-		const prober = composeInstructions("prober");
-		assert.ok(prober.includes("the `read` tool can inspect it directly"), "the prober knows it can read learner files");
 	});
 
 	it("the sources-v1 shared fragment composes into BOTH agents (find/ls/grep doctrine)", () => {
@@ -1522,7 +1517,9 @@ describe("prompt composition", () => {
 			const body = fs.readFileSync(`src/agent/prompts/${f}`, "utf-8").trim();
 			assert.ok(body.length <= 8_000, `fragment ${f} is ${body.length} chars — over the 8k guard`);
 		}
-		assert.ok(composeInstructions("teacher").length <= 60_000, "composed system prompt over the 60k guard");
+		// 54k since the 10 Nov 2026 restructure (61.4k to 52.4k: one rule per idea, the planning doctrine composed only without a
+		// plan). A new rule merges or replaces the one it overlaps (review appendix D); trim before raising.
+		assert.ok(composeInstructions("teacher").length <= 54_000, "composed system prompt over the 54k guard");
 	});
 });
 

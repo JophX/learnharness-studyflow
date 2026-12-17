@@ -26,9 +26,20 @@ export interface PlanEdge {
 	to: string;
 }
 
+/** The teacher's grouping of nodes into right-sized lesson steps (optional; old plans have none). */
+export interface PlanStepSpec {
+	title: string;
+	/** Node ids covered by this step, each id in at most one step. */
+	nodes: string[];
+	minutes?: number;
+	/** One sentence: what the learner can do after this step. */
+	gives?: string;
+}
+
 export interface PlanTree {
 	nodes: PlanNode[];
 	edges: PlanEdge[];
+	steps?: PlanStepSpec[];
 	/** Increments on every mutation — lets the UI animate/react to changes. */
 	version: number;
 }

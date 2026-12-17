@@ -17,8 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { ThinkingBlock, setAllUserThinkingOpen } from "@/components/thinking-block";
 import { MermaidOverlay, SessionMermaidContext, chartSize } from "../components/session-overlay.tsx";
-import { PlanPopup } from "../components/plan-block.tsx";
-import { MarkdownCode, codeSource } from "../components/md-blocks.tsx";
+import { MarkdownCode, codeSource, svgFigure } from "../components/md-blocks.tsx";
 
 function render(md: string): string {
 	return renderToStaticMarkup(<MessageResponse mode="static">{md}</MessageResponse>);
@@ -43,6 +42,12 @@ describe("md-blocks — code", () => {
 		assert.match(css, /\[data-streamdown="code-block"\]\s*\{\s*border-radius: 0\.75rem;\s*padding: 0\.375rem;\s*\}/, "block geometry stays block-only and unchanged");
 	});
 
+	it("table cells wrap within the column; only an unbreakable token scrolls", () => {
+		const css = readFileSync("app/globals.css", "utf8");
+		assert.match(css, /\[data-streamdown="table"\]\s*\{[^}]*max-width: 100%/, "table capped at the column");
+		assert.match(css, /\[data-streamdown="table"\] :where\(th, td\)\s*\{[^}]*white-space: normal;[^}]*overflow-wrap: break-word/, "cells wrap");
+	});
+
 	it("code fences delegate to streamdown's CodeBlock with a hover copy corner", () => {
 		const html = render("```js\nconst x = 1;\n```");
 		assert.ok(html.includes('data-testid="md-code"'), "the md-blocks wrapper mounts");
@@ -57,6 +62,33 @@ describe("md-blocks — code", () => {
 		// No "Copied" pill — the icon flip alone conveys the copy (owner ask,
 		// 2026-09-19; the pill was tried and removed same day).
 		assert.ok(!html.includes('data-testid="md-copy-pill"'), "no Copied pill anywhere — icon flip is the feedback");
+	});
+});
+
+describe("md-blocks — svg figures (a picture beside a question, 10 Nov)", () => {
+	it("a ```svg fence draws as an image on a white card, never as code, and its source never shows as text", () => {
+		const html = render('```svg\n<svg viewBox="0 0 200 100"><circle cx="50" cy="50" r="40"/></svg>\n```');
+		assert.ok(html.includes('data-testid="md-svg"'), "the figure block mounts");
+		assert.match(html, /<img src="data:image\/svg\+xml;charset=utf-8,%3Csvg%20xmlns/, "an image document, the namespace added");
+		assert.match(html, /width="200"/, "sized from the viewBox");
+		assert.match(html, /bg-white/, "dark strokes read in both themes");
+		assert.ok(!html.includes('data-streamdown="code-block"'), "not a code block");
+		assert.ok(!html.includes("&lt;circle"), "the source is not shown as text");
+		assert.match(html, /aria-label="Copy figure source"/);
+	});
+	it("a fence whose body is not one svg element stays a code block", () => {
+		const html = render("```svg\n<g><circle r=\"4\"/></g>\n```");
+		assert.ok(!html.includes('data-testid="md-svg"'));
+		assert.ok(html.includes('data-streamdown="code-block"'));
+	});
+	it("svgFigure: width from the root, else the viewBox, held to 120-640; anything else is no figure", () => {
+		assert.equal(svgFigure('<svg width="300" viewBox="0 0 900 10"></svg>')?.width, 300);
+		assert.equal(svgFigure('<svg viewBox="0 0 2000 10"></svg>')?.width, 640);
+		assert.equal(svgFigure('<svg viewBox="0,0,50,10"></svg>')?.width, 120);
+		assert.equal(svgFigure("<svg></svg>")?.width, 360);
+		assert.equal(svgFigure("<div>no</div>"), null);
+		assert.equal(svgFigure("<svg><circle/>"), null, "an unclosed svg is not drawn");
+		assert.equal(svgFigure(`<svg>${"x".repeat(40_001)}</svg>`), null, "a dump is not a figure");
 	});
 });
 
@@ -132,15 +164,6 @@ describe("session-scoped overlays (chrome-melt wave, 2026-09-19)", () => {
 		assert.ok(!html.includes("fixed inset-0"), "never fixed — the drag bar stays uncovered");
 		assert.ok(html.includes('data-testid="mermaid-overlay-close"'), "the close X is present");
 		assert.match(html, /role="dialog"/, "dialog semantics for Esc/aria");
-	});
-
-	it("the plan popup is session-scoped the same way, and its chart is hidden until the first fit (no top-left flash)", () => {
-		const html = renderToStaticMarkup(<PlanPopup messages={[]} onClose={() => {}} />);
-		assert.match(html, /data-testid="plan-popup"/);
-		assert.match(html, /class="absolute inset-0[^"]*z-40/, "absolute inset-0 z-40 — scoped, not fullscreen");
-		assert.ok(html.includes("bg-background/80"), "80% background");
-		assert.ok(html.includes("backdrop-blur"), "blur surface");
-		assert.ok(!html.includes("fixed inset-0"), "never fixed — the drag bar stays uncovered");
 	});
 
 	it("the diagram wrapper is hidden until the first fit applies (no top-left flash — owner report, 2026-09-19)", () => {

@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { expandBraces, globToRegex, isSensitivePath, matchGlob, resolveSourcePath, walkFiles } from "../src/agent/tools/fs-shared.ts";
 import { findTool } from "../src/agent/tools/find.ts";
-import { grepTool } from "../src/agent/tools/grep.ts";
+import { buildGrepRegex, grepTool } from "../src/agent/tools/grep.ts";
 import { lsTool } from "../src/agent/tools/ls.ts";
 import { readTool } from "../src/agent/tools/read.ts";
 
@@ -436,5 +436,22 @@ describe("abort plumbing (the 2026-09-19 cascade fix)", () => {
 		const out = await runText(grepTool, { pattern: "needle", path: root }, ac.signal);
 		assert.match(out, /aborted/);
 		assert.ok(Date.now() - started < 5_000, "returned promptly");
+	});
+});
+
+describe("grep pattern forgiveness", () => {
+	it("a leading (?i) becomes ignoreCase", () => {
+		const { regex, note } = buildGrepRegex("(?i)gate|paper selection", false, false);
+		assert.ok(regex.test("A GATE here") && regex.test("Paper Selection"));
+		assert.equal(note, undefined);
+	});
+	it("another invalid pattern falls back to a literal search and says so", () => {
+		const { regex, note } = buildGrepRegex("foo(bar", false, false);
+		assert.ok(regex.test("a foo(bar b") && !regex.test("foobar"));
+		assert.match(note!, /literal/);
+	});
+	it("valid regexes and literal mode are unchanged", () => {
+		assert.ok(buildGrepRegex("a.c", false, false).regex.test("abc"));
+		assert.ok(!buildGrepRegex("a.c", true, false).regex.test("abc"));
 	});
 });

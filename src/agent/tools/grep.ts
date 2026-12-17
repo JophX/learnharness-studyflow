@@ -47,6 +47,28 @@ const grepInput = Type.Object({
 	limit: Type.Optional(Type.Integer({ minimum: 1, description: "Maximum number of matches to return (default: 100)" })),
 });
 
+/**
+ * Models write inline flags like (?i). JS rejects them: a leading (?i) becomes
+ * ignoreCase; any other invalid pattern falls back to a literal search with a
+ * note in the result.
+ */
+export function buildGrepRegex(pattern: string, literal: boolean, ignoreCase: boolean): { regex: RegExp; note?: string } {
+	const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	if (literal) return { regex: new RegExp(esc(pattern), ignoreCase ? "i" : undefined) };
+	let p = pattern;
+	let ic = ignoreCase;
+	const m = /^\(\?i\)/.exec(p);
+	if (m) { ic = true; p = p.slice(m[0].length); }
+	try {
+		return { regex: new RegExp(p, ic ? "i" : undefined) };
+	} catch {
+		return {
+			regex: new RegExp(esc(p), ic ? "i" : undefined),
+			note: "pattern was not a valid JavaScript regex, so it was searched as a literal string",
+		};
+	}
+}
+
 export const grepTool: AgentTool<typeof grepInput> = {
 	name: "grep",
 	label: "grep",
@@ -57,10 +79,8 @@ export const grepTool: AgentTool<typeof grepInput> = {
 		const policy = resolvePolicy();
 		const { roots, notices, multiRoot } = sourceSearchRoots(input.path, policy);
 
-		const regex = new RegExp(
-			input.literal ? input.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : input.pattern,
-			input.ignoreCase ? "i" : undefined,
-		);
+		const { regex, note } = buildGrepRegex(input.pattern, !!input.literal, !!input.ignoreCase);
+		if (note) notices.push(note);
 		const contextValue = input.context && input.context > 0 ? input.context : 0;
 		const effectiveLimit = Math.max(1, input.limit ?? DEFAULT_LIMIT);
 

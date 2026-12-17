@@ -4,6 +4,8 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { FilePathChip } from "./file-path-chip";
 import { cn } from "../lib/utils";
+import { parseFilePaths } from "../src/core/file-paths.ts";
+import { imageFilesFromClipboard } from "./chat-images";
 import {
 	adjacentPathRange, atomicPathRange, clampPathSelection, insertFilePaths,
 	normalizePathEdit, normalizePathInputValue, pathInputStaticRange, PathInputHistory, readPathInput, readPathSelection, renderPathInput,
@@ -20,12 +22,15 @@ export type PathInputProps = Omit<React.HTMLAttributes<HTMLDivElement>, "childre
 	defaultDropTarget?: boolean;
 	/** Native text-input semantics: strip CR/LF and leave Enter to the caller. */
 	singleLine?: boolean;
+	/** Images found on a paste (screenshot, copied image, copied image files); the text paste is skipped when any. */
+	onPasteImages?: (files: File[]) => void;
 };
 
 type ChipHost = { host: HTMLElement; path: string };
 type Controller = {
 	external: (value: string) => void;
 	remember: () => void;
+	removePath: (path: string) => void;
 };
 
 /**
@@ -33,13 +38,13 @@ type Controller = {
  * views of it. React never reconciles the editable DOM after a native mutation.
  */
 export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(function PathInput({
-	value, onValueChange, placeholder, autoFocus, defaultDropTarget = false, singleLine = false, className,
+	value, onValueChange, placeholder, autoFocus, defaultDropTarget = false, singleLine = false, onPasteImages, className,
 	onKeyDown, onFocus, onBlur, onInput, onPaste, onCopy, onCut,
 	onCompositionStart, onCompositionEnd, ...props
 }, forwardedRef) {
 	const rootRef = React.useRef<HTMLDivElement>(null);
 	const controllerRef = React.useRef<Controller | null>(null);
-	const callbacks = React.useRef({ onValueChange, singleLine });
+	const callbacks = React.useRef({ onValueChange, singleLine, onPasteImages });
 	const composing = React.useRef(false);
 	const [chips, setChips] = React.useState<ChipHost[]>([]);
 	// Keep this text child immutable: SSR/hydration gets the complete draft,
@@ -47,7 +52,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 	const initial = React.useRef({ value: normalizePathInputValue(value, singleLine), autoFocus, singleLine });
 
 	React.useImperativeHandle(forwardedRef, () => rootRef.current!, []);
-	React.useLayoutEffect(() => { callbacks.current = { onValueChange, singleLine }; }, [onValueChange, singleLine]);
+	React.useLayoutEffect(() => { callbacks.current = { onValueChange, singleLine, onPasteImages }; }, [onValueChange, singleLine, onPasteImages]);
 
 	React.useLayoutEffect(() => {
 		const root = rootRef.current!;
@@ -174,6 +179,8 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 		function paste(event: ClipboardEvent) {
 			if (event.defaultPrevented) return;
 			event.preventDefault();
+			const images = callbacks.current.onPasteImages ? imageFilesFromClipboard(event.clipboardData) : [];
+			if (images.length) { callbacks.current.onPasteImages?.(images); return; }
 			const text = event.clipboardData?.getData("text/plain") ?? "";
 			// Image/file/HTML-only clipboard contents are not text replacement.
 			if (text === "") return;
@@ -224,6 +231,10 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 		}
 		controllerRef.current = {
 			remember,
+			removePath(path) {
+				const hit = parseFilePaths(current).find((part) => part.kind === "path" && part.path === path);
+				if (hit) change(replacePathSelection(current, { anchor: hit.start, focus: hit.end }, ""));
+			},
 			external(next) {
 				next = normalizePathInputValue(next, callbacks.current.singleLine);
 				if (composing.current) { pendingExternal = next; return; }
@@ -298,6 +309,6 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 			onCompositionStart={onCompositionStart}
 			onCompositionEnd={onCompositionEnd}
 		>{initial.current.value}</div>
-		{chips.map(({ host, path }) => createPortal(<FilePathChip path={path} contentEditable={false} />, host))}
+		{chips.map(({ host, path }) => createPortal(<FilePathChip path={path} contentEditable={false} onRemove={() => controllerRef.current?.removePath(path)} />, host))}
 	</>;
 });

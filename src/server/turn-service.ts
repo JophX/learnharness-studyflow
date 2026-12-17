@@ -92,6 +92,11 @@ export function persistTurn(
 	}
 }
 
+/** Practice writes nothing, and a course-design session only names what will be taught. */
+export function recordsLearning(record: { kind?: string; planner?: boolean }): boolean {
+	return record.kind !== "practice" && !record.planner;
+}
+
 /**
  * The graph write channel (vision §1 construction): the extraction pipeline
  * (extractor → auditor → merger — the sole graph writer) runs ASYNC once a
@@ -106,6 +111,9 @@ export function persistTurn(
  * trigger-agnostic. Skipped under tests: scripted chats are fixtures, not
  * knowledge (the pipeline itself is tested directly with mock models).
  */
+/** The budget of a SETTLED session (its lesson closed): any uncovered teaching at all is extracted. */
+export const SETTLED_CHUNK_TOKENS = 1;
+
 export function triggerExtraction(
 	deps: { chatStore: ChatStore; graphStore: GraphStore },
 	extraction: ExtractionPipeline,
@@ -131,7 +139,7 @@ export function triggerExtraction(
 				console.info(`[chat ${chatId}] extraction skipped — ${err.envelope.error} (provider: ${err.envelope.provider})`);
 				return;
 			}
-			console.error(`[chat ${chatId}] extraction pipeline failed:`, err);
+			console.error(`[chat ${chatId}] EXTRACTION FAILED (graph nothing reads, but you turned it on): ${err instanceof Error ? err.message : String(err)}`, err);
 		});
 	} catch (err) {
 		console.error(`[chat ${chatId}] extraction trigger failed:`, err);

@@ -1,4 +1,4 @@
-import { compactionInFlight, deleteChatSession, getChat, isTurnRunning, sessionCoverage, sessionCost, stores, turnFailure, type ChatDeleteMode } from "@/src/server";
+import { compactionInFlight, deleteChatSession, getChat, getFolder, isTurnRunning, lessonPageFor, pendingTurnError, sessionCoverage, sessionCost, stores, type ChatDeleteMode } from "@/src/server";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
@@ -21,10 +21,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 		messages: chat.messages,
 		pricing: sessionCost(chat),
 		turnInFlight: isTurnRunning(id),
-		// Also reaches idle views that missed the failing turn's stream.
-		turnError: turnFailure(id),
+		// Also reaches idle views that missed the failing turn's stream. A record ending in the learner's own message with
+		// no turn running lost its reply (a restart mid-turn): say so, and the banner's Retry runs it (8 Nov 2026).
+		turnError: pendingTurnError(id, chat.messages),
 		compacting: compactionInFlight(id),
 		coverage: sessionCoverage(id),
+		// Bound to a lesson mid-conversation (start_studying): the client adopts the page facts without a reload.
+		lessonPage: await lessonPageFor(chat),
 	});
 }
 
@@ -38,11 +41,18 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
 	if (!getChat(id)) return Response.json({ error: "Not found" }, { status: 404 });
-	const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
+	const body = (await req.json().catch(() => null)) as { title?: unknown; folder?: unknown } | null;
+	if (body && "folder" in body) {
+		const slug = typeof body.folder === "string" ? body.folder : null;
+		if (slug && !getFolder(slug)) return Response.json({ error: "That folder is gone (deleted or renamed). Pick a folder from the sidebar." }, { status: 404 });
+		stores.chatStore.setFolder(id, slug);
+		return Response.json({ folder: slug });
+	}
 	if (typeof body?.title !== "string" || body.title.trim() === "") {
 		return Response.json({ error: "title must be a non-empty string" }, { status: 400 });
 	}
 	const title = body.title.trim();
+	stores.chatStore.patchChat(id, { titleByUser: true });
 	const record = stores.chatStore.renameChat(id, title);
 	return Response.json({ title: record.title });
 }

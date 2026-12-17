@@ -95,3 +95,11 @@ it("action validation rejects invalid shapes, but trims nonempty names like sess
 it("corrupt/newer organization refuses instead of silently resetting or allowing cycles", () => {
 	for (const raw of [{ version: 2, folders: [], placements: {} }, { version: 1, folders: [{ id: "a", name: "A", parentId: "a", createdAt: "x" }], placements: {} }, { version: 1, folders: [], placements: { s: { folderId: "gone" } } }]) assert.throws(() => parseSourceOrganization(raw), /invalid or newer/);
 });
+
+import { materialLabel as __materialLabel } from "../src/core/source-label.ts";
+it("materialLabel gives readable course + role names without the hash", () => {
+	assert.equal(__materialLabel("matris/exams/exam2022-12-14 (9f54dd4c02d1)"), "MATRIS · old exam 2022-12-14");
+	assert.equal(__materialLabel("matris/no1/specification/feedback (4789a114a30b)"), "MATRIS · spec feedback");
+	assert.equal(__materialLabel("matris/textbook/mikkelsen (112e54e6c0c7)"), "MATRIS · textbook mikkelsen");
+	assert.equal(__materialLabel("notes.md"), "notes");
+});

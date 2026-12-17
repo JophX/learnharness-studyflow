@@ -1,0 +1,14 @@
+Exam in Automatic Control RT1101, 2021-05-20
+
+Time: 08.00-12.00. Total marks: 30. Grade 3 needs 15 points, grade 4 needs 21 points and grade 5 needs 26 points.
+
+Problem 1 (10p)
+Explain why feedback reduces the effect of a disturbance.
+
+Problem 2 (10p)
+A system has G(s) = 3/(s^2 + 2s + 4).
+a) Find the natural frequency and the damping ratio. 5p
+b) Estimate the overshoot. 5p
+
+Problem 3 (10p)
+Fit y = theta*u to the data (1, 2.1), (2, 3.9), (3, 6.2) with least squares.

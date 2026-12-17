@@ -18,6 +18,7 @@ import type { PiEngine } from "../src/agent/models.ts";
 import type { LhMessage } from "../src/core/native-messages.ts";
 import type { QuestionData } from "../src/core/question-core.ts";
 import type { SteerMessage } from "../src/core/contracts.ts";
+import { NO_REPLY_MESSAGE } from "../src/core/visible-reply.ts";
 
 // Set the storage/auth seams BEFORE any app/config-loading imports.
 assert.equal(process.env.NODE_ENV, "test", "Run with NODE_ENV=test; these tests must not invoke real providers.");
@@ -54,7 +55,8 @@ const QUIZ_INPUT = {
 	nodeId: "planet-order",
 };
 
-const networkFailure: FauxResponseStep = () => { throw new Error("fetch failed"); };
+// Not a dropped-connection text: those are retried once automatically (F-F-05, 3629098), which these tests are not about.
+const networkFailure: FauxResponseStep = () => { throw new Error("provider overloaded"); };
 
 /** Record the actual model context after the app's native conversion. */
 function scripted(steps: FauxResponseStep[]) {
@@ -171,6 +173,32 @@ describe("failed-response Retry (issue #110)", () => {
 		assert.deepEqual(roles(chat.id), ["user", "assistant", "assistant"]);
 		assert.deepEqual(contexts.at(-1), ["user"]);
 		assert.match(JSON.stringify(saved.at(-1)), /Hello again/);
+	});
+
+	// THE VISIBLE-REPLY INVARIANT (8 Nov 2026): a reply that shows the learner nothing (thinking only) is a recorded
+	// failure with the banner's Retry, never a silent end; and a message whose reply was lost (a restart) retries too.
+	it("a reply with nothing visible is recorded as a failure, and Retry answers the same message", async () => {
+		const { engine } = scripted([() => fauxAssistantMessage([{ type: "thinking", thinking: "" }]), () => fauxAssistantMessage([{ type: "thinking", thinking: "" }]), () => fauxAssistantMessage("Here is your week.")]);
+		// the first empty reply gets one hidden reply-nudge; only when the nudged reply is empty too is it a recorded failure
+		const chat = createConfiguredChat("Test: invisible reply");
+		await turn(engine, chat.id, { type: "text", text: "man, i missed the whole week" });
+		const before = chatStore.getChat(chat.id)!.messages;
+		const last = before.at(-1) as { stopReason?: string; errorMessage?: string };
+		assert.equal(last.stopReason, "error");
+		assert.equal(last.errorMessage, NO_REPLY_MESSAGE);
+		assert.ok(endsInFailedTurn(before));
+		assert.equal((await turn(engine, chat.id, { type: "retry" })).status, 200);
+		assert.deepEqual(roles(chat.id).filter((r) => r !== "custom"), ["user", "assistant", "assistant", "assistant"]);
+		assert.match(JSON.stringify(chatStore.getChat(chat.id)!.messages.at(-1)), /Here is your week/);
+	});
+
+	it("a message whose reply was lost (record ends in it, no turn running) retries from it", async () => {
+		const { engine, contexts } = scripted([() => fauxAssistantMessage("Back on track.")]);
+		const chat = createConfiguredChat("Test: lost reply");
+		chatStore.saveMessages(chat.id, [newUserMessage("hello")]);
+		assert.equal((await turn(engine, chat.id, { type: "retry" })).status, 200);
+		assert.deepEqual(roles(chat.id), ["user", "assistant"]);
+		assert.deepEqual(contexts.at(-1), ["user"]);
 	});
 
 	it("preserves partial text and its usage reference before the replacement succeeds", { timeout: 5_000 }, async () => {
@@ -304,7 +332,7 @@ describe("failed-response Retry (issue #110)", () => {
 			selections.push(opts.teaching);
 			if (opts.teaching) return createTeacherAgent(undefined, { ...opts, engine });
 			return createProberAgent({
-				chatId: chat.id, chatStore, jobStore, deliver: (s) => delivered.push(s), spawn: () => {},
+				chatId: chat.id, chatStore, jobStore, gate: () => null, deliver: (s) => delivered.push(s), spawn: () => {},
 			}, { ...opts, engine });
 		};
 		await turn(engine, chat.id, { type: "text", text: "teach me planet order" }, factory);
@@ -591,7 +619,9 @@ describe("Retry eligibility and temporary omissions (pure)", () => {
 		const block = newPlanBlockMessage("plan-1", {});
 		const marker = compaction(user.id);
 		assert.deepEqual([...retryDrops([user, failure, block])], ["a1"]);
-		assert.equal(endsInFailedTurn([user, block]), false);
+		// 8 Nov 2026 (visible-reply invariant): a message whose reply never came (a restart mid-turn) is retryable, dropping nothing.
+		assert.equal(endsInFailedTurn([user, block]), true);
+		assert.deepEqual([...retryDrops([user, block])], []);
 		for (const messages of [[user, failure, marker], [user, failure, marker, block], [user, failure, block, marker]]) {
 			assert.equal(endsInFailedTurn(messages), false);
 			assert.equal(failedResponseAtEnd(messages)?.id, failure.id, "only the Retry button disappears, not the banner");
@@ -604,10 +634,13 @@ describe("Retry eligibility and temporary omissions (pure)", () => {
 		const user = newUserMessage("hi");
 		const aborted = { ...failed("aborted"), stopReason: "aborted" } as LhMessage;
 		const healthy = { ...fauxAssistantMessage("Done"), id: "healthy" } as LhMessage;
-		for (const messages of [[user], [failed("a1")], [user, aborted], [user, healthy], [healthy, failed("a1")]]) {
+		for (const messages of [[failed("a1")], [user, aborted], [user, healthy], [healthy, failed("a1")]]) {
 			assert.equal(endsInFailedTurn(messages), false);
 			assert.throws(() => retryDrops(messages), ChatInputError);
 		}
+		// 8 Nov 2026 (visible-reply invariant): an unanswered message is not "missing input"; Retry runs the turn from it.
+		assert.equal(endsInFailedTurn([user]), true);
+		assert.deepEqual([...retryDrops([user])], []);
 		assert.equal(failedResponseAtEnd([user, failed("old"), aborted]), undefined);
 	});
 });

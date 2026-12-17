@@ -55,6 +55,25 @@ export const BACKGROUND_MODEL_ROLES = [
 
 export type BackgroundModelRole = (typeof BACKGROUND_MODEL_ROLES)[number];
 
+/** The session roles (DESIGN 11): which model and effort a session or job is
+ *  born with. The planner writes course plans; the others teach and answer.
+ *  Overrides live in `agent.sessionRoles`; resolveSessionRole reads them. */
+export const SESSION_ROLES = ["planner", "teacher", "prober", "tutor", "ask", "background", "explorer"] as const;
+export type SessionRole = (typeof SESSION_ROLES)[number];
+
+/** The factory role defaults. They are Claude CLI aliases, so they apply only
+ *  when the strong slot is the Claude CLI; any other provider keeps its slot. */
+export const SESSION_ROLE_FACTORY: Readonly<Record<SessionRole, { id: string; thinkingLevel: ThinkingLevel }>> = {
+	planner: { id: "opus", thinkingLevel: "max" },
+	teacher: { id: "sonnet", thinkingLevel: "medium" },
+	prober: { id: "sonnet", thinkingLevel: "medium" },
+	tutor: { id: "sonnet", thinkingLevel: "medium" },
+	ask: { id: "sonnet", thinkingLevel: "medium" },
+	background: { id: "sonnet", thinkingLevel: "medium" },
+	/** Reads pasted course pages and names links: the cheap model. */
+	explorer: { id: "haiku", thinkingLevel: "low" },
+};
+
 /** A per-role model/thinking override — every field independent (absent
  *  field = that aspect falls back to config.ts's pin for the role). */
 export interface RoleModelOverride {
@@ -159,7 +178,7 @@ export interface ProviderKeyMissing {
 }
 /** The refusal wording's invariant tail — the matcher below keys on it
  * (the label prefix varies by provider). */
-const PROVIDER_KEY_MISSING_TAIL = "key is set — add one in Settings → Keys";
+const PROVIDER_KEY_MISSING_TAIL = "key is set — add one in Settings → Providers";
 const CLAUDE_CODE_UNAVAILABLE = "Claude Code is unavailable. Enable and set it up in Settings → Providers.";
 export function providerKeyMissing(provider: string, slots: ModelSlotName[]): ProviderKeyMissing {
 	const label = AUTH_PROVIDER_KEYS.find((p) => p.id === provider)?.label ?? provider;
@@ -335,6 +354,10 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
 export interface GeneralSettings {
 	/** Automatic startup/24h update checks (default ON). Manual checks bypass this. */
 	autoUpdate?: boolean;
+	/** Natural voice (Kokoro, about 2.6 GB while loaded) for read-aloud. Default OFF: the browser's own voice reads. */
+	naturalVoice?: boolean;
+	/** Look in Downloads for files of a course when its page opens, and offer only what the course does not hold yet (material lifecycle step 7). Default ON. */
+	lookInDownloads?: boolean;
 }
 
 /** One app-wide dictation preference, shared by every composer. */
@@ -346,6 +369,8 @@ export interface DictationSettings {
 export interface AgentSettings {
 	/** Background-role model/thinking overrides (absent role = config pin). */
 	models?: Partial<Record<BackgroundModelRole, RoleModelOverride>>;
+	/** Session-role overrides (planner, teacher, ...); absent role = the factory role default. */
+	sessionRoles?: Partial<Record<SessionRole, RoleModelOverride>>;
 	/** Tool toggles keyed by tool id (absent key = enabled). User-level
 	 *  only — no per-chat override (owner decision 2026-09-19). */
 	tools?: Record<string, boolean>;
@@ -364,6 +389,9 @@ export interface AgentSettings {
 	 *  tool-toggles map. Absent = enabled (the toggle discipline); the
 	 *  effective gate composes graph.enabled AND this switch. */
 	graphTools?: { enabled?: boolean };
+	/** The claims check (11 Nov 2026, server/claims-check.ts): each learner-visible message is checked by one cheap call
+	 *  against the sources before it is shown. Absent = enabled; `enabled: false` switches it off. */
+	claimsCheck?: { enabled?: boolean };
 	/** System-prompt override SWITCHES keyed by segment path (absent key =
 	 *  off). Switch-on requires the override file to exist (enforced by the
 	 *  route); the switch is explicit so users keep a file on disk but run
@@ -514,7 +542,7 @@ export interface FactorySettings {
 
 export const FACTORY_SETTINGS: FactorySettings = {
 	version: CURRENT_SETTINGS_VERSION,
-	general: { autoUpdate: true },
+	general: { autoUpdate: true, naturalVoice: false, lookInDownloads: true },
 	dictation: { language: "en" },
 	appearance: {
 		mode: "dark",
@@ -524,6 +552,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		sessionNameSerif: true,
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 	},
+	// enabled=true: what sessions establish accumulates in the knowledge graph (upstream feature restored 12 Nov; the Concepts map stays the main view).
 	graph: { enabled: true, rendering: true, extractionChunkTokens: 4096 },
 	compaction: { thresholdTokens: 150_000 },
 };
@@ -560,6 +589,10 @@ function sanitizeGeneral(raw: Record<string, unknown>): GeneralSettings {
 	const out: GeneralSettings = {};
 	const autoUpdate = boolOrDrop(raw.autoUpdate);
 	if (autoUpdate !== undefined) out.autoUpdate = autoUpdate;
+	const naturalVoice = boolOrDrop(raw.naturalVoice);
+	if (naturalVoice !== undefined) out.naturalVoice = naturalVoice;
+	const lookInDownloads = boolOrDrop(raw.lookInDownloads);
+	if (lookInDownloads !== undefined) out.lookInDownloads = lookInDownloads;
 	return out;
 }
 
@@ -707,6 +740,16 @@ function sanitizeAgent(raw: Record<string, unknown>): AgentSettings {
 		}
 		if (Object.keys(models).length) out.models = models;
 	}
+	if (raw.sessionRoles !== null && typeof raw.sessionRoles === "object" && !Array.isArray(raw.sessionRoles)) {
+		const roles: Partial<Record<SessionRole, RoleModelOverride>> = {};
+		for (const [role, override] of Object.entries(raw.sessionRoles as Record<string, unknown>)) {
+			if ((SESSION_ROLES as readonly string[]).includes(role)) {
+				const cleaned = sanitizeRoleOverride(override);
+				if (cleaned) roles[role as SessionRole] = cleaned;
+			}
+		}
+		if (Object.keys(roles).length) out.sessionRoles = roles;
+	}
 	const tools = sanitizeBooleanMap(raw.tools);
 	if (tools) out.tools = tools;
 	const prompts = sanitizeBooleanMap(raw.prompts);
@@ -725,6 +768,11 @@ function sanitizeAgent(raw: Record<string, unknown>): AgentSettings {
 		const enabled = (raw.graphTools as Record<string, unknown>).enabled;
 		if (enabled === undefined) out.graphTools = {};
 		else if (typeof enabled === "boolean") out.graphTools = { enabled };
+	}
+	if (raw.claimsCheck !== null && typeof raw.claimsCheck === "object" && !Array.isArray(raw.claimsCheck)) {
+		const enabled = (raw.claimsCheck as Record<string, unknown>).enabled;
+		if (enabled === undefined) out.claimsCheck = {};
+		else if (typeof enabled === "boolean") out.claimsCheck = { enabled };
 	}
 	// Never drop a malformed access policy into the unrestricted default.
 	// The strict store reader separately reports its configuration error;

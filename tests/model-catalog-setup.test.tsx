@@ -186,7 +186,7 @@ test("Agent opens with cached thinking metadata; refresh and disconnect never cl
 	installFetch(); await warm();
 	const models: ModelsSettings = { strong: { model: { provider: a.provider, id: a.id }, thinkingLevel: "low" } };
 	let changed: ModelsSettings | undefined;
-	await render(<><Reader /><AgentSection agent={undefined} models={models} graph={undefined} compaction={undefined} onSectionChange={() => {}} onModelsChange={(next) => { changed = next; }} onCompactionChange={() => {}} /></>);
+	await render(<><Reader /><AgentSection initialAdvanced agent={undefined} models={models} graph={undefined} compaction={undefined} onSectionChange={() => {}} onModelsChange={(next) => { changed = next; }} onCompactionChange={() => {}} /></>);
 	await click("slot-thinking-strong"); assert.deepEqual(levels(), ["off", "low✓", "high"]);
 	assert.equal(element("slot-model-strong").textContent, "model:free▾");
 	await answer(1, catalog());
@@ -364,4 +364,24 @@ test("OpenCode's saved shared credential names both Pi providers without changin
 	assert.equal(providerKeyLabel("OPENCODE_API_KEY", [...providers].reverse()), "OpenCode (Zen / Go)");
 	assert.equal(providerKeyLabel("FIXTURE_KEY", [provider]), "Fixture");
 	assert.equal(classifyKeys([{ id: "OPENCODE_API_KEY", info: null, present: true, masked: "…fake", source: "file", shadowedByEnv: false }], providers).addable.length, 0);
+});
+
+test("the model chip re-reads the stored session model when the record changes server-side (probe -> Opus course session)", async () => {
+	installFetch(); const body = catalog(); const globals: ModelsSettings = { strong: body.slots.strong ?? undefined };
+	let stored: unknown = { model: { provider: a.provider, id: a.id }, thinkingLevel: "low" };
+	const requestsOnly = globalThis.fetch;
+	globalThis.fetch = async (input, init) => {
+		if (input === "/api/settings") return Response.json({ settings: { models: globals } });
+		if (input === "/api/chats/fixture") return Response.json({ settings: stored });
+		return requestsOnly(input, init);
+	};
+	await warm(body); const identities: Array<string | undefined> = [];
+	const bar = (key: number) => <><Reader /><StatsBar turns={[]} chatId="fixture" modelRefreshKey={key} onModelChange={(id) => { identities.push(id); }} /></>;
+	await render(bar(0));
+	assert.equal(identities.at(-1), `${a.provider}:${a.id}`);
+	// The server moves the session to Opus; the turn settles (the page's turns change): the chip follows the record.
+	stored = { model: { provider: b.provider, id: b.id }, thinkingLevel: "medium" };
+	await render(bar(1));
+	assert.equal(identities.at(-1), `${b.provider}:${b.id}`);
+	assert.equal(element("stats-model").textContent?.includes("claude-opus-5-5"), true);
 });

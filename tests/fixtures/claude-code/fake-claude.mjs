@@ -9,6 +9,7 @@
  *   {"fake":"cancel-call","id":"toolu_..."} cancel an individual pending MCP request
  *   {"fake":"checkpoint"}                   notify the parent after previous sends finish
  *   {"fake":"wait-for-message"}              pause until the test releases the child over IPC
+ *   {"fake":"grandchild","pidFile":"..."}    start a silent grandchild process and write its pid to that file
  *   {"fake":"ignore-term"}                   ignore SIGTERM to exercise kill escalation
  *   {"fake":"reply"}                         stream one assistant message whose text is every result so far, joined by " | "
  * FAKE_CLAUDE_STDIN, when set, receives the stdin it read.
@@ -16,6 +17,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { on } from "node:events";
 import { createInterface } from "node:readline";
+import { spawn } from "node:child_process";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -115,6 +117,11 @@ for (const line of lines) {
 		process.exit(directive.code);
 	}
 
+	if (directive.fake === "grandchild") {
+		const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)"], { stdio: "ignore" });
+		writeFileSync(directive.pidFile, String(grandchild.pid));
+		continue;
+	}
 	if (directive.fake === "ignore-term") {
 		process.on("SIGTERM", () => {});
 		continue;
@@ -146,3 +153,7 @@ for (const line of lines) {
 
 	await writeLine(line);
 }
+
+// Scenario finished: like the real CLI in stream-json mode, exit cleanly once the parent closes stdin.
+if (process.stdin.readableEnded) process.exit(0);
+process.stdin.on("end", () => process.exit(0));

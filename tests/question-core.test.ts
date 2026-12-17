@@ -16,6 +16,8 @@ import {
 	coerceCorrectAnswer,
 	CONFIDENCE_STOPS,
 	DEFAULT_CONFIDENCE_INDEX,
+	confidenceLevelValue,
+	confidenceWord,
 	isCorrect,
 	normalizeOptions,
 	quizInputProblems,
@@ -69,8 +71,8 @@ describe("the schema's argument order (reasoning before the pick)", () => {
 				`explanation must precede correctAnswer in the emitted schema (got: ${keys.join(", ")})`,
 			);
 			assert.deepEqual(keys, schema === quizInputSchema
-				? ["type", "nodeId", "question", "options", "multiSelect", "explanation", "correctAnswer", "details"]
-				: ["question", "options", "multiSelect", "explanation", "correctAnswer", "details"]);
+				? ["type", "nodeId", "form", "figure", "question", "options", "multiSelect", "explanation", "correctAnswer", "details"]
+				: ["strand", "question", "options", "multiSelect", "explanation", "correctAnswer", "details"]);
 		}
 	});
 });
@@ -443,6 +445,21 @@ describe("confidence stops", () => {
 	});
 });
 
+describe("plain confidence levels", () => {
+	it("maps words to the percentage the teacher reads; nothing tapped sends nothing", () => {
+		assert.equal(confidenceLevelValue(0, 4), 25, "guessing is chance for 4 options");
+		assert.equal(confidenceLevelValue(0, 2), 50);
+		assert.equal(confidenceLevelValue(1, 4), 70);
+		assert.equal(confidenceLevelValue(2, 4), 95);
+		assert.equal(confidenceLevelValue(-1, 4), undefined);
+	});
+	it("reads a stored percentage back in words", () => {
+		assert.equal(confidenceWord(25), "Just guessing");
+		assert.equal(confidenceWord(70), "Fairly sure");
+		assert.equal(confidenceWord(95), "Certain");
+	});
+});
+
 describe("buildAnswer", () => {
 	it("grades a correct selection", () => {
 		const ad = buildAnswer(quizData(), { values: ["mercury"] });
@@ -667,7 +684,8 @@ describe("explainInputBase / explainInputProblems (the commitment contract)", ()
 		// least, and the order doubles as the authoring order (role, target,
 		// then the question). Mirrors the quiz reorder (see above).
 		const keys = Object.keys(explainInputObject.properties);
-		assert.deepEqual(keys, ["type", "nodeId", ...Object.keys(explainInputBase.properties)]);
+		// 10 Nov (ENG-04): the optional `figure` sits where the quiz's does, after the pair and before the content.
+		assert.deepEqual(keys, ["type", "nodeId", "figure", ...Object.keys(explainInputBase.properties)]);
 	});
 
 	it("an empty commitment is the one authoring problem", () => {

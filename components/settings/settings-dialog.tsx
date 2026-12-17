@@ -40,16 +40,18 @@ import {
 	type UserSettings,
 } from "@/src/core";
 import { useAppearance } from "./appearance.tsx";
-import { SettingsSection } from "./controls.tsx";
+import { SettingsRow, SettingsSection, Toggle } from "./controls.tsx";
 import { UpdateSettings } from "./update-settings.tsx";
 import { AgentSection } from "./agent-section.tsx";
 import type { ModelsSettings } from "@/src/core";
 import { MENU_CLOSE_EVENT, MENU_OPEN_EVENT } from "@/components/menu-shell";
 import { notifySettingsSaved } from "@/components/settings-signal";
 import { KeysSection } from "./keys-section.tsx";
+import { StudyflowSection } from "./studyflow-section.tsx";
 import { Hint } from "@/components/ui/hint";
 import { AppearanceSection, GraphSection } from "./appearance-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
+import { NaturalVoiceSetting, ReadAloudSetting } from "./read-aloud-setting.tsx";
 import { ChatGPTUIProvider } from "./chatgpt-connection.tsx";
 import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
 
@@ -59,6 +61,7 @@ import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
 const SECTIONS = [
 	{ id: "keys", label: "Providers" },
 	{ id: "agent", label: "Agent" },
+	{ id: "studyflow", label: "StudyFlow" },
 	{ id: "appearance", label: "Appearance" },
 	{ id: "graph", label: "Graph" },
 	{ id: "keyboard", label: "Keyboard", hint: "Stored on this device" },
@@ -71,7 +74,7 @@ type SectionId = (typeof SECTIONS)[number]["id"];
  *  click lands on the Deepgram row). `row` is the KEY ID (the env-var
  *  name, e.g. DEEPGRAM_API_KEY — KeysSection's openRow state), not the
  *  row's testid. */
-const DialogContext = createContext<{ open: (section?: string, row?: string) => void }>({ open: () => {} });
+const DialogContext = createContext<{ open: (section?: string, row?: string, reason?: string) => void }>({ open: () => {} });
 
 /** AppShell-level mount: the sidebar row and the mod+, chord call this.
  *  `open(section)` lands the dialog on a specific section (the first-run
@@ -84,9 +87,11 @@ export function SettingsDialogProvider({
 	const [show, setShow] = useState(false);
 	const [landOn, setLandOn] = useState<SectionId>("keys");
 	const [landOnRow, setLandOnRow] = useState<string | null>(null);
-	const open = useCallback((section?: string, row?: string) => {
+	const [reason, setReason] = useState<string | null>(null);
+	const open = useCallback((section?: string, row?: string, why?: string) => {
 		setLandOn(section ? section as SectionId : "keys");
 		setLandOnRow(row ?? null);
+		setReason(why ?? null);
 		setShow(true);
 	}, []);
 	useEffect(() => window.lh?.onOpenSettings?.((section) => open(section)), [open]);
@@ -94,7 +99,7 @@ export function SettingsDialogProvider({
 		<ChatGPTUIProvider><NativeSubscriptionUIProvider><DialogContext.Provider value={{ open }}>
 			{children}
 			{show && (
-				<SettingsDialog onClose={() => setShow(false)} initialSection={landOn} initialRow={landOnRow} />
+				<SettingsDialog onClose={() => setShow(false)} initialSection={landOn} initialRow={landOnRow} reason={reason} />
 			)}
 		</DialogContext.Provider></NativeSubscriptionUIProvider></ChatGPTUIProvider>
 	);
@@ -108,11 +113,14 @@ function SettingsDialog({
 	onClose,
 	initialSection,
 	initialRow,
+	reason,
 }: {
 	onClose: () => void;
 	initialSection: SectionId;
 	/** The keys-section row to unfold (see DialogContext above). */
 	initialRow: string | null;
+	/** Why it opened, when something sent you here ("Check with Claude needs a model"). */
+	reason: string | null;
 }) {
 	const backdropDismiss = useBackdropDismiss(onClose);
 	// Plain dim backdrop (no blur — nothing decorative); a genuine
@@ -123,7 +131,7 @@ function SettingsDialog({
 			data-testid="settings-backdrop"
 			{...backdropDismiss}
 		>
-			<SettingsDialogBody onClose={onClose} initialSection={initialSection} initialRow={initialRow} />
+			<SettingsDialogBody onClose={onClose} initialSection={initialSection} initialRow={initialRow} reason={reason} />
 		</div>,
 		document.body,
 	);
@@ -135,8 +143,10 @@ export function SettingsDialogBody({
 	onClose,
 	initialSection = "keys",
 	initialRow = null,
+	reason = null,
 }: {
 	onClose: () => void;
+	reason?: string | null;
 	initialSection?: SectionId;
 	/** The keys row to unfold on arrival (null = none). While-open
 	 *  retargets follow it exactly like initialSection below. */
@@ -269,12 +279,12 @@ export function SettingsDialogBody({
 			aria-modal="true"
 			aria-label="Settings"
 			data-testid="settings-dialog"
-			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
+			className="settings-dialog-pop lh-settings flex h-auto min-h-[520px] max-h-[88vh] w-[1000px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-input bg-background shadow-[0_30px_80px_rgba(0,0,0,.5)]"
 			onClick={(e) => e.stopPropagation()}
 		>
 			{/* Header — the app's quiet CMU title language. */}
-			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
-				<h2 className="font-title text-2xl tracking-tight">Settings</h2>
+			<header className="flex h-15 shrink-0 items-center gap-3 px-6">
+				<h2 className="lh-title">Settings</h2>
 				<Hint
 						// Esc closes the dialog (its own listener) — surface it.
 						label="Close"
@@ -300,6 +310,11 @@ export function SettingsDialogBody({
 				</button>
 					</Hint>
 			</header>
+			{reason && (
+				<p role="status" data-testid="settings-reason" className="shrink-0 border-b border-border bg-accent/40 px-5 py-2 font-ui text-sm">
+					{reason}
+				</p>
+			)}
 
 			<div className="flex min-h-0 flex-1">
 				{/* Left nav — text-only, the session-list mono language,
@@ -307,7 +322,7 @@ export function SettingsDialogBody({
 				<nav
 					aria-label="Settings sections"
 					data-testid="settings-nav"
-					className="flex w-44 shrink-0 flex-col gap-1 border-r border-border p-2"
+					className="flex w-52 shrink-0 flex-col gap-0.5 border-r border-border bg-[var(--ledge)] p-2.5"
 				>
 					{SECTIONS.map((s) => (
 						<button
@@ -315,7 +330,7 @@ export function SettingsDialogBody({
 							type="button"
 							data-testid={`settings-nav-${s.id}`}
 							aria-current={active === s.id}
-							className={`rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors ${
+							className={`h-[34px] rounded-lg px-3 text-left font-ui text-[14.5px] transition-colors ${
 								active === s.id
 									? "bg-accent text-foreground"
 									: "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -348,11 +363,11 @@ export function SettingsDialogBody({
 						</p>
 					)}
 					{record === undefined ? (
-						<p className="px-6 py-5 text-xs text-muted-foreground/70">
+						<p className="px-6 py-5 text-xs text-muted-foreground">
 							Loading settings…
 						</p>
 					) : record === null ? (
-						<p className="px-6 py-5 text-xs text-muted-foreground/70">
+						<p className="px-6 py-5 text-xs text-muted-foreground">
 							Settings could not be loaded — refresh to retry.
 						</p>
 					) : (
@@ -368,11 +383,26 @@ export function SettingsDialogBody({
 											void write("general", { ...record.general, autoUpdate: on })
 										}
 									/>
+									<ReadAloudSetting />
+									<NaturalVoiceSetting
+										checked={record.general?.naturalVoice ?? false}
+										onChange={(on) =>
+											void write("general", { ...record.general, naturalVoice: on })
+										}
+									/>
+									<SettingsRow label="Look in Downloads for course files" hint="When a course page opens, check your Downloads folder for files of that course and offer only the ones it does not have yet" testid="setting-look-in-downloads">
+										<Toggle checked={record.general?.lookInDownloads ?? true} onChange={(on) => void write("general", { ...record.general, lookInDownloads: on })} label="Look in Downloads for course files" />
+									</SettingsRow>
 								</SettingsSection>
 							)}
 							{active === "keys" && (
 								<SettingsSection title="Providers" testid="section-keys">
 									<KeysSection initialRow={initialRow ?? undefined} />
+								</SettingsSection>
+							)}
+							{active === "studyflow" && (
+								<SettingsSection title="StudyFlow" testid="section-studyflow">
+									<StudyflowSection />
 								</SettingsSection>
 							)}
 							{active === "agent" && (

@@ -42,30 +42,33 @@ describe("resolveAppearance — delta over factory", () => {
 	});
 });
 
-describe("derivedPalette — the dark curve keeps today's relationships", () => {
-	it("the factory background reproduces today's palette EXACTLY", () => {
-		assert.deepEqual(derivedPalette("#141414"), {
-			"--background": "#141414",
-			"--card": "#1c1c1c",
-			"--popover": "#1c1c1c",
-			"--secondary": "#1c1c1c",
-			"--muted": "#1c1c1c",
-			"--accent": "#2a2a2a",
-			"--border": "#434343",
-			"--input": "#434343",
-			"--primary-foreground": "#141414",
+describe("derivedPalette: the blackboard's relationships, rules stay soft", () => {
+	it("the factory background reproduces the round 1 palette EXACTLY", () => {
+		assert.deepEqual(derivedPalette("#141816"), {
+			"--background": "#141816",
+			"--ledge": "#0f1311",
+			"--card": "#1a1f1c",
+			"--popover": "#1a1f1c",
+			"--secondary": "#1a1f1c",
+			"--muted": "#1a1f1c",
+			"--accent": "#212724",
+			"--border": "#29302c",
+			"--input": "#39413c",
 		});
 	});
 
-	it("an off-factory background shifts every surface with it (clamped at 255)", () => {
+	it("an off-factory background shifts every surface with it (clamped at 0 and 255), and the rule is never the old +47", () => {
 		const p = derivedPalette("#f0f0f0");
 		assert.equal(p["--background"], "#f0f0f0");
-		assert.equal(p["--card"], "#f8f8f8"); // 240 + 8 per channel
-		assert.equal(p["--border"], "#ffffff", "240 + 47 clamps to 255 on every channel");
+		assert.equal(p["--card"], "#f6f7f6");
+		assert.equal(p["--border"], "#ffffff", "240 + 21..24 clamps to 255");
+		const dark = derivedPalette("#202020");
+		assert.equal(dark["--border"], "#353836", "0x20 + 21, 24, 22: a soft rule");
+		assert.equal(derivedPalette("#020202")["--ledge"], "#000000");
 	});
 
 	it("3-digit hex expands", () => {
-		assert.equal(derivedPalette("#abc")["--card"], "#b2c3d4"); // aa bb cc each +8
+		assert.equal(derivedPalette("#abc")["--card"], "#b0c2d2"); // aa bb cc steps 6 7 6
 	});
 });
 
@@ -91,7 +94,7 @@ describe("appearanceVars — the mapping the provider applies", () => {
 			}),
 		);
 		assert.equal(vars["--background"], "#101820");
-		assert.equal(vars["--card"], "#182028", "raised +8 per channel: 10→18, 18→20, 20→28");
+		assert.equal(vars["--card"], "#161f26", "raised by the card steps 6, 7, 6: 10→16, 18→1f, 20→26");
 		assert.equal(vars["--font-prose"], `"Georgia", var(--font-sans3), ui-sans-serif, system-ui, sans-serif`);
 		assert.equal(vars["--lh-prose-size"], "18px");
 		assert.equal(vars["--font-title"], "var(--font-prose)", "serif off → titles follow the prose font");
@@ -274,22 +277,22 @@ describe("classifyKeys — the Keys section's two-group projection", () => {
 });
 
 describe("keyStatusLine — the minimal at-a-glance state", () => {
-	it("present file key: tail + chars, no source suffix", () => {
+	it("present file key: plain 'Connected' (tail and length live behind Advanced)", () => {
 		assert.equal(
 			keyStatusLine({ id: "X", info: null, present: true, masked: "…ab12 (64 chars)", source: "file", shadowedByEnv: false }),
-			"…ab12 · 64",
+			"Connected",
 		);
 	});
 
-	it("env-owned key carries the 'env' marker (the row renders read-only)", () => {
+	it("env-owned key says so in words (the row renders read-only)", () => {
 		assert.equal(
 			keyStatusLine({ id: "X", info: null, present: true, masked: "…ca10 (73 chars)", source: "env", shadowedByEnv: false }),
-			"…ca10 · 73 · env",
+			"Connected (from your environment)",
 		);
 	});
 
-	it("absent key reads 'not set'", () => {
-		assert.equal(keyStatusLine({ id: "X", info: null, present: false, masked: null, source: "none", shadowedByEnv: false }), "not set");
+	it("absent key reads 'Not set'", () => {
+		assert.equal(keyStatusLine({ id: "X", info: null, present: false, masked: null, source: "none", shadowedByEnv: false }), "Not set");
 	});
 });
 

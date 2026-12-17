@@ -2,6 +2,7 @@
 
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { cn } from "@/lib/utils";
+import { ReadAloudButton } from "@/components/read-aloud";
 import type { ArtifactPartProps } from "@/src/core";
 
 /**
@@ -20,32 +21,7 @@ import type { ArtifactPartProps } from "@/src/core";
  *   language in a faint user-side shell, never collapsible.
  */
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-
 import { ThinkingBlock } from "@/components/thinking-block";
-import { usePopoverDismiss } from "@/components/popover-dismiss";
-
-/* TARGET NAMES (owner round 17, 2026-10-06): targets are normalized to
- * opaque node ids at the record seam (owner round 9 — the mastery trace
- * groups on them), so the drawer resolves names at render time. One
- * lazy module-cached fetch of the graph view (the id → name map is a
- * few KB); failures degrade to raw ids — observability never breaks the
- * card. */
-let nodeNameMapPromise: Promise<Record<string, string>> | null = null;
-function nodeNameMap(): Promise<Record<string, string>> {
-	nodeNameMapPromise ??= fetch("/api/graph")
-		.then((r) => (r.ok ? r.json() : { nodes: [] }))
-		.then((g: { nodes?: Array<{ id?: unknown; name?: unknown }> }) =>
-			Object.fromEntries(
-				(g.nodes ?? [])
-					.filter((n) => typeof n.id === "string")
-					.map((n) => [n.id as string, typeof n.name === "string" ? (n.name as string) : (n.id as string)]),
-			),
-		)
-		.catch(() => ({}));
-	return nodeNameMapPromise;
-}
 
 /** The practice-thinking marker's details (native-messages.ts). */
 export interface PracticeThinkingData {
@@ -54,6 +30,10 @@ export interface PracticeThinkingData {
 	commit?: boolean;
 	text: string;
 }
+
+/** The active problem lives in the dock, as a pending quiz does in the lesson chat; the transcript card is the record once it is over. */
+export const problemCardHidden = (toolCallId: string | undefined, active: { toolCallId: string } | null): boolean =>
+	active !== null && toolCallId === active.toolCallId;
 
 export function ProblemCard({ part }: ArtifactPartProps) {
 	// Always open, no chevron (owner round, 2026-10-05): the record IS the
@@ -64,7 +44,10 @@ export function ProblemCard({ part }: ArtifactPartProps) {
 	const statement = typeof input.statement === "string" ? input.statement : "";
 	return (
 		<div data-testid="problem-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
+			<div className="mb-1 flex items-center justify-between text-xs font-medium uppercase tracking-wide text-muted-foreground">
+				Problem
+				{statement && <span className="normal-case"><ReadAloudButton lang="auto" label="Read the problem" chunks={[{ id: "problem", text: statement }]} /></span>}
+			</div>
 			<div className="lh-prose text-[15px]">
 				<ToolContentResponse>{statement}</ToolContentResponse>
 			</div>
@@ -74,9 +57,9 @@ export function ProblemCard({ part }: ArtifactPartProps) {
 
 const OUTCOME_LABEL: Record<string, string> = {
 	solved: "Solved",
-	solvedWithHints: "Solved with hints",
+	solvedWithHints: "Solved with help",
 	movedOn: "Moved on",
-	surrendered: "Surrendered",
+	surrendered: "Shown the answer",
 	dismissed: "Dismissed",
 };
 
@@ -110,7 +93,7 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 	// learner clicked; the record needs only the fact).
 	if (outcome === "dismissed") {
 		return (
-			<div data-testid="conclude-card" className="my-1 px-1 text-sm text-muted-foreground/70">
+			<div data-testid="conclude-card" className="my-1 px-1 text-sm text-muted-foreground">
 				Problem dismissed.
 			</div>
 		);
@@ -118,13 +101,14 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 
 	return (
 		<div data-testid="conclude-card" className="lh-card-enter relative my-1 rounded-xl border bg-card p-4">
-			{/* The heading row (owner round 3, 2026-10-05): plain 'Concluded'
-			    eyebrow + the outcome in the quiz cards' EXACT chip register —
+			{/* The heading row (owner round 3, 2026-10-05): the outcome in the quiz cards' EXACT chip register —
 			    no more two same-weight headings stacked. */}
 			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				Concluded
+				<span className="order-last ml-auto normal-case">
+					<ReadAloudButton lang="auto" label="Read the solution" chunks={[{ id: "conclude", text: [verdict, reveal].filter(Boolean).join(" ") || "No feedback." }]} />
+				</span>
 				{(OUTCOME_LABEL[outcome] ?? "") !== "" && outcome !== "dismissed" && (
-					<span className={cn("rounded px-1.5 py-0.5", OUTCOME_CHIP[outcome] ?? OUTCOME_CHIP.movedOn)}>
+					<span className={cn("rounded px-1.5 py-0.5 normal-case", OUTCOME_CHIP[outcome] ?? OUTCOME_CHIP.movedOn)}>
 						{OUTCOME_LABEL[outcome]}
 					</span>
 				)}
@@ -142,149 +126,13 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 				<>
 					<div className="my-3 border-t" />
 					<div>
-						<div className="mb-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Model solution</div>
+						<div className="mb-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Solution</div>
 						<div className="lh-prose text-[15px]">
 							<ToolContentResponse>{reveal}</ToolContentResponse>
 						</div>
 					</div>
 				</>
 			)}
-			<MetadataPopover
-				concludeInput={input}
-				problemInput={(part.problemInput ?? {}) as { mode?: unknown; target?: unknown }}
-			/>
-		</div>
-	);
-}
-
-/* THE METADATA POPOVER (owner round 17 refinement, 2026-10-06 — full
- * transparency): a quiet METADATA trigger at the very bottom of the
- * conclude card (no divider — it just sits there); click opens the
- * info-box register of the graph-view node cards (rounded-xl border
- * bg-card p-4 shadow-lg, opening BELOW the trigger — always); any scroll or
- * click outside closes it (plus Esc, claimed from the layered chain
- * per the popover law). Shows every field the agent filled in both the
- * problem call (mode, targets — names resolved lazily) and the
- * conclude call (outcome, rung, miss class, retest). Statement and
- * modelSolution stay out — they are the visible card. The data keeps
- * the original SMALL register (text-xs rows, mono values — owner
- * correction: the 15px pass was way too large); the trigger matches
- * the eyebrow size; the box opens BELOW the trigger, always. */
-function MetadataPopover({
-	concludeInput,
-	problemInput,
-}: {
-	concludeInput: { outcome?: string; rung?: unknown; missClass?: unknown; retest?: unknown };
-	problemInput: { mode?: unknown; target?: unknown };
-}) {
-	const [open, setOpen] = useState(false);
-	const triggerRef = useRef<HTMLButtonElement | null>(null);
-	const rootRef = useRef<HTMLDivElement | null>(null);
-	// The portal's anchor (owner fix, 2026-10-06): the box is placed from
-	// the trigger's viewport rect AT OPEN TIME — any scroll closes the
-	// box, so there is nothing to track.
-	const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null);
-	const [names, setNames] = useState<Record<string, string> | null>(null);
-	const targets = Array.isArray(problemInput.target)
-		? problemInput.target.filter((t): t is string => typeof t === "string")
-		: [];
-	// Resolve names only when there is something to resolve.
-	useEffect(() => {
-		if (!open || targets.length === 0 || names) return;
-		let alive = true;
-		void nodeNameMap().then((m) => {
-			if (alive) setNames(m);
-		});
-		return () => {
-			alive = false;
-		};
-	}, [open, targets.length, names]);
-
-	usePopoverDismiss(rootRef, open, () => setOpen(false));
-	// ANY scroll closes it (owner law): capture-phase, so every scroller
-	// in the tree counts — the transcript's own scroll included.
-	useEffect(() => {
-		if (!open) return;
-		const close = () => setOpen(false);
-		window.addEventListener("scroll", close, { capture: true, passive: true });
-		return () => window.removeEventListener("scroll", close, { capture: true });
-	}, [open]);
-
-	const mode = typeof problemInput.mode === "string" ? problemInput.mode : "";
-	const rung = typeof concludeInput.rung === "string" ? concludeInput.rung : "";
-	const miss = typeof concludeInput.missClass === "string" ? concludeInput.missClass : "";
-	const retest = typeof concludeInput.retest === "boolean" ? concludeInput.retest : undefined;
-	const outcome = typeof concludeInput.outcome === "string" ? concludeInput.outcome : "";
-	if (!mode && targets.length === 0 && !rung && !miss && retest === undefined) return null;
-
-	return (
-		<div ref={rootRef} className="relative mt-3">
-			<button
-				type="button"
-				data-testid="metadata-toggle"
-				ref={triggerRef}
-				onClick={() => {
-					setOpen((v) => {
-						if (v) return false;
-						const r = triggerRef.current?.getBoundingClientRect();
-						if (r) {
-							// Below the trigger, always; clamped so the 320px box
-							// never leaves the viewport's right edge.
-							const left = Math.max(8, Math.min(r.left, window.innerWidth - 328));
-							setAnchor({ top: r.bottom + 8, left });
-						}
-						return true;
-					});
-				}}
-				aria-expanded={open}
-				className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
-			>
-				Metadata
-			</button>
-			{open &&
-				anchor &&
-				createPortal(
-					<div
-						data-testid="metadata-box"
-						// PORTALED TO BODY (owner fix, 2026-10-06): the transcript's
-						// MessageContent boxes carry overflow-hidden — an absolutely
-						// positioned child clips at its own message block's edge (the
-						// cut-off bug). A fixed-position portal sits on top of
-						// EVERYTHING, the dialogs' law. Node-card info-box register;
-						// opening BELOW the trigger — always.
-						style={{ position: "fixed", top: anchor.top, left: anchor.left }}
-						className="z-50 w-80 max-w-[calc(100vw-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
-					>
-				<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-						<dt className="text-muted-foreground">Mode</dt>
-						<dd className="font-mono">{mode || "—"}</dd>
-						<dt className="text-muted-foreground">Targets</dt>
-						<dd className="font-mono">
-							{targets.length === 0 ? (
-								"untagged"
-							) : (
-								<span>
-									{targets.map((t, i) => (
-										<span key={t}>
-											{i > 0 && ", "}
-											{names?.[t] ?? t}
-										</span>
-									))}
-								</span>
-							)}
-						</dd>
-						<dt className="text-muted-foreground">Outcome</dt>
-						<dd className="font-mono">{outcome || "—"}</dd>
-						<dt className="text-muted-foreground">Hint rung</dt>
-						<dd className="font-mono">{rung || "none"}</dd>
-						<dt className="text-muted-foreground">Miss class</dt>
-						<dd className="font-mono">{miss || "none"}</dd>
-						<dt className="text-muted-foreground">Retest</dt>
-						<dd className="font-mono">{retest === undefined ? "—" : retest ? "yes" : "no"}</dd>
-					</dl>
-					</div>,
-					document.body,
-				)}
 		</div>
 	);
 }

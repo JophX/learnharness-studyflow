@@ -46,7 +46,17 @@ export function StatsBar({
 	chatId,
 	leadingSlot,
 	onModelChange,
+	modelLabel,
+	modelRefreshKey,
+	quiet = false,
 }: {
+	/** Learner view: the token/cost summary and the model picker are developer
+	 *  detail, hidden (the picker stays mounted so it can still be opened). */
+	quiet?: boolean;
+	/** Shown instead of the model control when this surface's model is already decided. */
+	modelLabel?: string;
+	/** Changes when the session record may have changed server-side; re-reads the model chip. */
+	modelRefreshKey?: unknown;
 	turns: TurnUsage[];
 	contextTokens?: number | null;
 	cliContextWindow?: ReturnType<typeof cliContextWindowOf>;
@@ -133,7 +143,7 @@ export function StatsBar({
 			{leadingSlot}
 			{/* The left side: the session-data summary — only once a session
 			    exists (turns). Pre-chat renders nothing (see the header). */}
-			{(chatId || turns.length > 0) && (
+			{!quiet && (chatId || turns.length > 0) && (
 			<div ref={barRef} className="relative">
 				{/* No tooltip — the numbers describe themselves and the popover
 			    speaks on click (owner, subtlety round 2026-09-25). */}
@@ -166,7 +176,7 @@ export function StatsBar({
 								</span>
 							</div>
 							{selectedModel?.startsWith(`${CLAUDE_CODE_PROVIDER}:`) && (
-								<p>Window reported by Claude Code; may be lower for auto-compaction.</p>
+								<p>Window reported by Claude Code; may be lower once older messages are summarised.</p>
 							)}
 							<div className="flex justify-between gap-2">
 								<span>{subscription ? "Usage" : "Total cost"}</span>
@@ -222,7 +232,9 @@ export function StatsBar({
 			{/* The model + thinking control — one controller for the conversation
 			    agents (prober/teacher); the record's `turns` above still folds
 			    the ACTUAL models billed, regardless of what the picker says. */}
-			<ModelControl chatId={chatId} onModelChange={modelChanged} />
+			{modelLabel
+				? <span data-testid="model-label" className="px-2 text-xs text-muted-foreground">{modelLabel}</span>
+				: <div hidden={quiet}><ModelControl chatId={chatId} onModelChange={modelChanged} refreshKey={modelRefreshKey} /></div>}
 		</div>
 	);
 }

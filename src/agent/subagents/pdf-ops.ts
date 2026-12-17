@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { PATHS } from "../../../config.ts";
 import { documentToMarkdown, type PdfPage } from "./pdf-markdown.ts";
 
 /**
@@ -52,7 +52,7 @@ async function loadPdfjs() {
  *  pdfjs checks endsWith("/") even on Windows: use a literal trailing slash,
  *  NOT path.sep ("\\" on Windows). Node fs accepts this path on every OS. */
 export function standardFontsDir(): string {
-	return path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "node_modules", "pdfjs-dist", "standard_fonts") + "/";
+	return path.join(PATHS.root, "node_modules", "pdfjs-dist", "standard_fonts") + "/";
 }
 
 async function openDocument(filePath: string) {
@@ -166,13 +166,12 @@ export function parsePageSpec(spec: string, total: number): number[] {
 
 export type PdfConversion =
 	| { kind: "converted"; pages: PdfPage[] }
-	| { kind: "too-long"; pageCount: number }
 	/** Broken, encrypted, or not a PDF at all: pdfjs could not read it. */
 	| { kind: "unreadable" };
 
 /** An uploaded PDF's pages as Markdown (the notes import's door). The page
- *  cap is checked before any page is read. */
-export async function convertPdf(data: Uint8Array, maxPages: number): Promise<PdfConversion> {
+ *  count has no limit. */
+export async function convertPdf(data: Uint8Array): Promise<PdfConversion> {
 	let opened: Awaited<ReturnType<typeof openBytes>>;
 	try {
 		opened = await openBytes(data);
@@ -180,7 +179,6 @@ export async function convertPdf(data: Uint8Array, maxPages: number): Promise<Pd
 		return { kind: "unreadable" };
 	}
 	try {
-		if (opened.doc.numPages > maxPages) return { kind: "too-long", pageCount: opened.doc.numPages };
 		return { kind: "converted", pages: await documentToMarkdown(opened.doc) };
 	} catch {
 		return { kind: "unreadable" };

@@ -24,7 +24,7 @@ import { BACKGROUND_MODEL_ROLES, type UserSettings } from "../src/core/settings.
 describe("resolveSettings", () => {
 	it("null record (first boot): non-model knobs land on factory defaults; every model view is EMPTY", () => {
 		const eff = resolveSettings(null);
-		assert.deepEqual(eff.general, { autoUpdate: true });
+		assert.deepEqual(eff.general, { autoUpdate: true, naturalVoice: false, lookInDownloads: true });
 		assert.deepEqual(eff.agent.tools, {});
 		assert.deepEqual(eff.agent.prompts, {});
 		assert.deepEqual(eff.agent.search, {});
@@ -90,7 +90,7 @@ describe("resolveSettings", () => {
 	it("graph rendering (2026-10-06): display-only — off resolves off, extraction untouched", () => {
 		const eff = resolveSettings({ version: 1, graph: { rendering: false } });
 		assert.equal(eff.graph.rendering, false, "stored off wins");
-		assert.equal(eff.graph.enabled, true, "the data channel is untouched");
+		assert.equal(eff.graph.enabled, true, "the data channel is untouched (factory default on)");
 		assert.equal(renderingEnabled(eff.graph), false);
 		assert.equal(extractionEnabled(eff.graph), true);
 		// absent = factory ON (the home defaults to the canvas)
@@ -245,7 +245,7 @@ describe("the graph channel gates (the wave's seam honoring)", () => {
 		assert.equal(extractionEnabled({ enabled: false }), false);
 	});
 
-	it("the write gate rides resolveSettings' factory defaults (all on → open)", () => {
+	it("the write gate rides resolveSettings' factory defaults (graph on → open)", () => {
 		const eff = resolveSettings(null);
 		assert.equal(extractionEnabled(eff.graph), true);
 		const off = resolveSettings({ version: 1, graph: { enabled: false } });

@@ -1,7 +1,15 @@
 "use client";
 
+import { failAction } from "@/components/action-notice";
+import { MessageListen } from "@/components/message-listen";
+import { AutoRead, type AutoReadItem } from "@/components/auto-read";
+import { completedTextBlocks, lastTextBlock } from "@/lib/auto-read";
+import { endsStopped, STOPPED_REPLY_MESSAGE } from "@/src/core/visible-reply";
+import { pendingQuestionSpeech } from "@/lib/question-speech";
+import { tabTitleOf } from "@/src/core/tab-title";
 import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChatSession } from "@/components/session";
+import { useStudyTimer } from "@/components/study-timer";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
 import { Hint } from "@/components/ui/hint";
@@ -21,13 +29,19 @@ import { BrailleSpinner } from "@/components/braille-spinner";
 import { LiveToolCard } from "@/components/artifacts/live-tool-card";
 import { Separator } from "@/components/ui/separator";
 import { AnsweredCard } from "@/components/answered-card";
+import { endsOnOpenQuestion } from "@/components/practice-follow-up";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { artifactRenderers } from "@/components/artifacts";
 import { SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
+import { TaskTreePanel } from "@/components/task-tree-panel";
+import { ResumeLine } from "@/components/resume-line";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
+import { isFolderEntryMessage, projectLessonPageFromView } from "@/src/core";
+import type { LessonPageOptions } from "@/src/core";
+import { LessonPageView } from "@/components/lesson-page";
 import { clearOpeningPrompt, readOpeningPromptEntry, stashOpeningPrompt, OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { forwardDockWheel, useDockHeight } from "@/components/dock-height";
 import { QueuedSteersBody, type QueuedSteerLine } from "@/components/queued-steers";
@@ -48,22 +62,24 @@ import {
 	type LhMessage,
 	type ModelSlotName,
 } from "@/src/core";
-import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
-import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, DumbbellIcon, WaypointsIcon } from "lucide-react";
-import type { PlanBlockData } from "@/src/core";
+import { ArrowRightIcon, WaypointsIcon } from "lucide-react";
 import { QuestionDock } from "@/components/question-dock";
+import { CourseCheckMap, topicOfStrand, useCourseCheckMap } from "@/components/course-check-map";
 import { SessionFind } from "@/components/session-find";
 import { SessionMessageNavigation } from "@/components/session-navigation";
 import { PracticeDock } from "@/components/practice-dock";
-import { ThinkingCard, type PracticeThinkingData } from "@/components/practice-cards";
+import { problemCardHidden, ThinkingCard, type PracticeThinkingData } from "@/components/practice-cards";
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { TopBar } from "@/components/top-bar";
 import type { ArtifactPartProps, JobRecord, Phase3, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
 import type { LhViewMessage } from "@/src/core";
-import { PhaseChip, PhaseDivider } from "@/components/phase-divider";
+import { okJson } from "@/lib/ok-json";
+import { isInternalPart } from "@/src/core/internal-parts";
+import { askRunsByCall } from "@/src/core/answer-request";
+import { composerSendAllowed } from "@/components/send-gate";
+import { reasoningRowVisible, stepSeparatorVisible } from "@/components/step-separator";
 import {
 	CompactionCutDivider,
 	CompactionMomentDivider,
@@ -84,18 +100,18 @@ import {
 	toolQuestionKind,
 	questionNeedsReveal,
 } from "@/src/core";
+import { useStudyflowWatch } from "@/components/studyflow-watch";
 import { ReadingThinkingField } from "@/components/reading-thinking";
 import { currentUserThinkingOpen, setAllUserThinkingOpen } from "@/components/thinking-block";
 
 /** One width for everything: transcript, cards, and the bottom blob share this column. */
 /**
- * Width tokens (wave-5 reskin, owner decision): the teaching PROSE spans the
- * full session width with a thin px-6 margin; the composer/question DOCK is
- * deliberately narrower (~46rem centered) per the reference. Same ELEMENT,
- * same place — width polish only.
+ * Width tokens (review B1): ONE reading column. The transcript and the
+ * composer/question DOCK share the same 46rem width, px-6 gutters and centre
+ * line, so prose, cards and the dock start at the same x.
  */
-const COLUMN = "mx-auto w-full max-w-none px-6";
-const DOCK = "mx-auto w-full max-w-[46rem] px-4";
+const COLUMN = "mx-auto w-full max-w-[46rem] px-6 min-[100rem]:[--lh-prose-size:17px]";
+const DOCK = "mx-auto w-full max-w-[46rem] px-6";
 // The DOCK container's fixed width (46rem) and the plan marginalia's
 // geometry (owner, plan-placement round): the bare diagram sits in the
 // dock band's RIGHT flank — MARGIN_GAP from the DOCK container's edge and
@@ -106,7 +122,6 @@ const DOCK = "mx-auto w-full max-w-[46rem] px-4";
 // mounted while the question owns the band so widening fades it back.
 const DOCK_W = 46 * 16;
 const MARGIN_GAP = 16;
-const MARGIN_MIN_W = 220;
 // The dock overlay's gradient band (h-24) — part of the reserved tail.
 const GRADIENT_H = 96;
 // Fold thresholds (owner, scroll round 1, tuned round 3): pixel distance
@@ -185,20 +200,6 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 
 /** A wake-pipeline steer message: user-role delivery whose metadata marks it
  * as a sub-agent result — rendered as an artifact card, never a bubble. */
-/** The quiet system line (custom-message scheme rendering): centered, muted,
- *  small — the transcript's voice for events that are not speech (wake
- *  scaffolding). */
-function SystemLine({ children, testId }: { children: React.ReactNode; testId?: string }) {
-	return (
-		<div
-			data-testid={testId}
-			className="flex items-center justify-center gap-1.5 py-1 text-xs text-muted-foreground"
-		>
-			{children}
-		</div>
-	);
-}
-
 function isSubagentSteer(m: LhViewMessage): boolean {
 	return (m.metadata as { subagentResult?: unknown } | undefined)?.subagentResult != null;
 }
@@ -215,23 +216,31 @@ function isSubagentSteer(m: LhViewMessage): boolean {
 export function Chat({
 	chatId,
 	title,
+	opening = false,
 	initialMessages,
 	initialError,
 	initialPrompt,
 	initiallyInFlight,
 	initiallyCompacting = false,
 	initialConfigured = false,
-	kind = "teach",
+	kind: kindProp = "teach",
+	lessonPage: lessonPageProp,
+	idleAtOpenMs = 0,
+	courseCheck,
 }: {
 	chatId: string;
 	title: string;
+	/** Started by a button: the first user message was written by the app (ChatRecord.opening). */
+	opening?: boolean;
 	initialMessages: LhMessage[];
 	/** Memory-only settlement notice supplied on reopening. */
 	initialError?: string;
 	/** The session kind (practice sessions, owner 2026-10-04): practice
 	 *  renders no phase chip (no probe→teach arc applies) and a Practice
 	 *  tag rides the header instead. */
-	kind?: "teach" | "practice";
+	kind?: "teach" | "practice" | "companion";
+	/** How long the chat had been quiet when it was opened (ms): the one-line "you stopped at" shows only after a real break. */
+	idleAtOpenMs?: number;
 	initialPrompt?: string;
 	/** A teacher turn is running server-side but attached to no client
 	 * (navigated away mid-turn, returned while in flight). */
@@ -245,7 +254,12 @@ export function Chat({
 	 *  it (BYOK, owner 2026-09-22). The server gate stays the truth; this
 	 *  only decides whether the pill rides the composer. */
 	initialConfigured?: boolean;
+	/** A teaching session in a folder opens as a lesson page (DESIGN 7.5): the header facts, absent = the chat view only. */
+	lessonPage?: Omit<LessonPageOptions, "now" | "live">;
+	/** The course check's course (ChatRecord purpose "course-probe"): its topic map shows above the dock, and each question names its topic. */
+	courseCheck?: string;
 }) {
+	useStudyflowWatch();
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
 	// syncFromServer exists (refs, not closures: no stale capture).
@@ -282,7 +296,13 @@ export function Chat({
 	// must not churn), and the sidebar patch is instant via the window event —
 	// its 2.5s poll is only a backstop.
 	const [titleText, setTitleText] = useState(title);
+	// The companion becomes the lesson in place (start_studying): the record's kind changes under this chat, and the
+	// header follows it when the turn settles, with no reload.
+	const [kind, setKind] = useState(kindProp);
+	useEffect(() => setKind(kindProp), [kindProp]);
 	const [renaming, setRenaming] = useState(false);
+	const renamingRef = useRef(false);
+	renamingRef.current = renaming;
 	const [titleDraft, setTitleDraft] = useState("");
 	const titleInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -297,13 +317,14 @@ export function Chat({
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ title: t }),
 				});
-				if (!res.ok) throw new Error(`rename failed: ${res.status}`);
+				if (!res.ok) { failAction(`Renaming the session to "${t}"`, res); return; } // the old title stays
 				setTitleText(t);
 				window.dispatchEvent(
 					new CustomEvent("lh:chat-renamed", { detail: { id: chatId, title: t } }),
 				);
 			} catch (err) {
-				console.error("rename failed:", err); // keep the old title
+				console.error("rename failed:", err);
+				failAction(`Renaming the session to "${t}"`);
 			}
 		},
 		[chatId, titleText],
@@ -320,6 +341,9 @@ export function Chat({
 			}
 		}
 	}, [renaming]);
+
+	// The browser tab follows the synced title (a bind retitles the chat after the page was rendered).
+	useEffect(() => { document.title = tabTitleOf(titleText); }, [titleText]);
 
 	// ── Keyboard seams (shortcut wave A, 2026-09-17) ──
 	// F2 opens the title rename (the chat header owns the editing state).
@@ -352,6 +376,7 @@ export function Chat({
 	// LOCAL view also detaches first — stop() settles the client instantly
 	// and keeps the partial; the server-side partial persists via the
 	// abort's own onFinish. Inert when nothing runs (busyRef gate).
+	// best-effort: the abort request; the turn settles on its own if it is lost.
 	const abortInFlightTurn = useCallback(() => {
 		if (localStreamRef.current) stop();
 		void fetch("/api/activity/abort", {
@@ -380,7 +405,7 @@ export function Chat({
 			const target = escAbortTarget({
 				abortAsk: abortAskRef.current !== null,
 				mermaidFocus: mermaidFocusRef.current !== null || figureFocusRef.current !== null,
-				planOpen: planOpenRef.current,
+				planOpen: false,
 				setupOpen: setupOpenRef.current,
 				pending: pendingRef.current !== null,
 				problem: activeProblemRef.current !== null,
@@ -390,7 +415,6 @@ export function Chat({
 			else if (target === "problem") setAbortAsk("problem");
 			else if (target === "turn") setAbortAsk("turn");
 			else if (target === "mermaid") setMermaidFocus(null);
-			else if (target === "plan") setPlanOpen(false);
 			// setup closes itself; null = nothing to do — both claimed.
 		};
 		window.addEventListener("lh:kbd-abort-turn", onAbort);
@@ -450,12 +474,29 @@ export function Chat({
 		// mount-only by design (turnInFlight read at initial value)
 	}, []);
 
+	const askRuns = useMemo(() => askRunsByCall(messages), [messages]);
 	const pending = findPendingToolCall(messages, pendingQuestionOf(nativeMessages));
 	const malformedQuestions = malformedQuestionsOf(nativeMessages);
 	// The abort handler reads the pending question from a ref (the window
 	// listener is mount-scoped; the value it needs is render-scoped).
 	const pendingRef = useRef(pending);
 	pendingRef.current = pending;
+	// The course check's map, read again after each answer and each probe_next the check records (tool results only: not per token).
+	const checkRefresh = useMemo(() => nativeMessages.filter((m) => (m as { role?: string }).role === "toolResult").length, [nativeMessages]);
+	const checkMap = useCourseCheckMap(courseCheck, checkRefresh);
+
+	// THE LESSON PAGE (DESIGN 7.5): teaching sessions in a folder read as a page by default; a toggle returns to the
+	// chat view. Same transcript underneath. The clock only ticks the minutes left.
+	// Adopted from the record on sync too: start_studying binds a companion chat to a lesson mid-conversation.
+	const [lessonPage, setLessonPage] = useState(lessonPageProp);
+	const hadLessonPageRef = useRef(Boolean(lessonPageProp));
+	const [pageMode, setPageMode] = useState(Boolean(lessonPageProp));
+	const [pageNow, setPageNow] = useState(() => new Date());
+	useEffect(() => {
+		if (!lessonPage?.blockEndMs) return;
+		const t = setInterval(() => setPageNow(new Date()), 30_000);
+		return () => clearInterval(t);
+	}, [lessonPage?.blockEndMs]);
 
 	// THE ACTIVE PRACTICE PROBLEM (practice sessions, 2026-10-04): the
 	// same dock-ownership rule as a pending question — an active problem
@@ -466,6 +507,35 @@ export function Chat({
 	activeProblemRef.current = activeProblem;
 
 	const localStream = status === "submitted" || status === "streaming";
+
+	// Being taught is studying: the timer starts with the first turn, so StudyFlow sees it and Finish can record it.
+	// A course-design session is not studying yet, and an old session only opened to read starts nothing.
+	// The teacher often files the session into a course during the turn, so the timer is tied to it when the turn ends.
+	const studyTimer = useStudyTimer();
+	const timerAsked = useRef(false);
+	const studyTarget = useCallback(async () => {
+		const [chats, plan] = await Promise.all([
+			fetch("/api/chats", { cache: "no-store" }).then(okJson),
+			fetch("/api/studyflow", { cache: "no-store" }).then(okJson).catch(() => ({ courseFolders: {} as Record<string, string> })),
+		]);
+		const me = chats.chats.find((c: { id: string; planner?: unknown; folder?: string }) => c.id === chatId);
+		if (!me || me.planner) return null;
+		const course = me.folder ? Object.entries(plan.courseFolders ?? {}).find(([, slug]) => slug === me.folder)?.[0] : undefined;
+		return { label: me.displayTitle || me.title, chat: chatId, ...(me.folder ? { folder: me.folder } : {}), ...(course ? { studyflow: { course } } : {}) };
+	}, [chatId]);
+	useEffect(() => {
+		// A timer left from another session is not this session's: its minutes are credited to it and a new one starts here, never inherited or dropped.
+		const foreign = studyTimer.state?.target.chat !== undefined && studyTimer.state.target.chat !== chatId;
+		if (!localStream || timerAsked.current || (studyTimer.running && !foreign)) return;
+		timerAsked.current = true;
+		void studyTarget().then((t) => { if (t) studyTimer.switchTo(t); }).catch(() => {}); // no study target found: the timer is simply not offered
+	}, [localStream, studyTarget, studyTimer, chatId]);
+	const running = studyTimer.state?.target;
+	useEffect(() => {
+		if (localStream || running?.chat !== chatId || running.studyflow) return;
+		void studyTarget().then((t) => { if (t?.studyflow) studyTimer.retarget(t); }).catch(() => {}); // no study target found: the running timer keeps its current label
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [localStream, running?.chat, running?.studyflow, chatId]);
 	const busy = localStream || turnInFlight;
 	const busyRef = useRef(busy);
 	busyRef.current = busy;
@@ -515,6 +585,15 @@ export function Chat({
 	// A pending question can never precede its phase's seam in the transcript (the teacher's turn
 	// ends at the question call), so the session's current phase IS the
 	// question's phase.
+	// "Read aloud automatically": every text block of this turn, each as soon as it is complete (while the reply is still being
+	// written, a block counts once something follows it), then the pending question once the turn is over.
+	const autoReadItems = useMemo<(AutoReadItem | null)[]>(() => {
+		if (status !== "ready" && status !== "streaming" && status !== "submitted") return [];
+		const blocks = completedTextBlocks(messages as { id: string; role: string; parts: { type: string; text?: string }[] }[], status !== "ready");
+		const q = status === "ready" && pending ? pendingQuestionSpeech(pending.tool, pending.input, pending.toolCallId) : null;
+		return [...blocks, pending && q ? { id: `q:${pending.toolCallId}`, text: q } : null];
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by what is shown, not by every render's new objects
+	}, [status, messages, pending?.toolCallId]);
 	const requiresReveal = pending !== null && questionNeedsReveal(pending.tool, pending.input, phaseAt3(messages));
 
 	/* The READING-THINKING channel (owner 2026-10-03): a draft field for
@@ -556,6 +635,27 @@ export function Chat({
 	// color-coded dotted divider at each boundary; the header chip reads the
 	// session's current phase.
 	const phases = useMemo(() => phaseTimeline(messages), [messages]);
+
+	// Internal work rows (thinking, grep/read/search calls) stay hidden from the lesson unless asked for.
+	const [showDetails, setShowDetails] = useState(false);
+	// The model picker lives behind Details; any request to open it (keyboard action, missing-key prompt) shows it first.
+	useEffect(() => {
+		const reveal = () => setShowDetails(true);
+		window.addEventListener("lh:kbd-open-model-picker", reveal);
+		// The developer meters are not a student control (review B11): no header
+		// button; Ctrl+Shift+D toggles them.
+		const onKey = (e: KeyboardEvent) => {
+			if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "d") {
+				e.preventDefault();
+				setShowDetails((v) => !v);
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => {
+			window.removeEventListener("lh:kbd-open-model-picker", reveal);
+			window.removeEventListener("keydown", onKey);
+		};
+	}, []);
 
 	const [composerDraftRevision, setComposerDraftRevision] = useState(0);
 	/* The composer draft ref is synchronous, so sends and dictation flushes
@@ -620,7 +720,7 @@ export function Chat({
 		const entry = readOpeningPromptEntry(chatId);
 		const prompt = initialPrompt || entry?.text; // Legacy links still work.
 		if (!initialPromptOwed(initialMessages, prompt)) {
-			if (initialMessages.some(m => m.role === "user" || m.role === "assistant")) clearOpeningPrompt(chatId);
+			if (initialMessages.some(m => (m.role === "user" || m.role === "assistant") && !isFolderEntryMessage(m as never))) clearOpeningPrompt(chatId);
 			return;
 		}
 		openingDraftRef.current = prompt!;
@@ -660,7 +760,31 @@ export function Chat({
 		// connected, repair belongs to the ordinary current-session picker;
 		// otherwise setup derives its exclusive provider/loading stage.
 		const keyRefused = parseProviderKeyRefusal(error.message);
-		if (!missing && !keyRefused) return; // a real error keeps the honest banner
+		if (!missing && !keyRefused) {
+			// A real error keeps the honest banner, but never eats the learner's words (8 Nov 2026): a send that failed in
+			// transit (a server restarting) left a bubble the server never saved and an empty composer. The record is the
+			// truth: saved means the bubble is real (the banner's Retry answers it); not saved drops the orphan and puts the
+			// text back. If the record cannot be read either, the text still goes back to the composer.
+			const draft = draftRef.current;
+			if (draft === null) return;
+			let cancelled = false;
+			void (async () => {
+				const record = await fetch(`/api/chats/${encodeURIComponent(chatId)}`)
+					.then((res) => (res.ok ? res.json() : null)).catch(() => null) as { messages?: LhMessage[]; turnError?: string } | null;
+				if (cancelled || draftRef.current !== draft) return;
+				draftRef.current = null;
+				const lastUser = Array.isArray(record?.messages) ? [...record.messages].reverse().find((m) => m.role === "user") : undefined;
+				const saved = lastUser !== undefined && (typeof lastUser.content === "string"
+					? lastUser.content
+					: lastUser.content.map((c) => (c.type === "text" ? c.text : "")).join("")).trim() === draft;
+				if (saved) return;
+				if (Array.isArray(record?.messages)) setMessages(record.messages, record.turnError);
+				if (!textRef.current) applyText(draft);
+			})();
+			return () => {
+				cancelled = true;
+			};
+		}
 		// ORDER MATTERS: clearError() flips this effect's own dep (`error`)
 		// and would cancel the in-flight work below — so the banner dismiss,
 		// the draft restore, and the dialog open all land TOGETHER after the
@@ -752,7 +876,7 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
-	const sendAllowed = !pending && !activeProblem && !compacting;
+	const sendAllowed = composerSendAllowed({ pending: !!pending, pageMode, activeProblem: !!activeProblem, compacting });
 
 	/* THE PRACTICE PAUSE (owner round 16): between problems — practice
 	 * kind, nothing active, nothing in flight, and at least one problem
@@ -764,6 +888,7 @@ export function Chat({
 		!activeProblem &&
 		!compacting &&
 		!busy &&
+		!endsOnOpenQuestion(nativeMessages) &&
 		nativeMessages.some(
 			(m) => (m as { role?: string }).role === "assistant" &&
 				Array.isArray((m as { content?: unknown[] }).content) &&
@@ -789,7 +914,16 @@ export function Chat({
 	const syncFromServer = useCallback(async () => {
 		const res = await fetch(`/api/chats/${chatId}`);
 		if (!res.ok) return;
-		const record = (await res.json()) as { messages?: LhMessage[]; turns?: TurnUsage[]; pricing?: SessionPricing; turnError?: string };
+		const record = (await res.json()) as { messages?: LhMessage[]; turns?: TurnUsage[]; pricing?: SessionPricing; turnError?: string; kind?: "teach" | "practice" | "companion"; title?: string; lessonPage?: Omit<LessonPageOptions, "now" | "live"> };
+		if (record.kind) setKind(record.kind);
+		setLessonPage(record.lessonPage);
+		if (Boolean(record.lessonPage) !== hadLessonPageRef.current) {
+			hadLessonPageRef.current = Boolean(record.lessonPage);
+			// A bind mid-conversation keeps the view the learner is in (no visible "switch"); the page is the default only when a
+			// bound chat is opened. Released: no page left, so back to the chat view.
+			if (!hadLessonPageRef.current) setPageMode(false);
+		}
+		if (record.title && !renamingRef.current) setTitleText(record.title);
 		if (Array.isArray(record.turns)) setTurns(record.turns);
 		setPricing(record.pricing);
 		if (!Array.isArray(record.messages)) return;
@@ -878,14 +1012,6 @@ export function Chat({
 		};
 	}, []);
 
-	// The live plan popup (wave 4): opened by any transcript plan block, the
-	// top-bar plan chip, and the dock band's marginalia.
-	const [planOpen, setPlanOpen] = useState(false);
-	// Real plan presence — gates the marginalia's clickable flank. A JSX
-	// element is always truthy; gating on the node alone mounted a phantom
-	// (invisible, clickable) button in the bottom-right whenever a question
-	// was pending with no plan yet (owner report, UI round 2026-10-01).
-	const hasPlan = useMemo(() => planExists(messages), [messages]);
 	// The coverage ring's refresh chain (extraction-UX redesign): bumped at
 	// turn settle — the moment this session's uncovered mass changes.
 	const [coverageTick, setCoverageTick] = useState(0);
@@ -909,14 +1035,8 @@ export function Chat({
 	// document level by the overlay itself); the window chain must stay out.
 	const figureFocusRef = useRef(figureFocus);
 	figureFocusRef.current = figureFocus;
-	const planOpenRef = useRef(planOpen);
-	planOpenRef.current = planOpen;
 	const setupOpenRef = useRef(setupOpen);
 	setupOpenRef.current = setupOpen;
-	// The session's live plan (drives the top-bar chip; the marginalia
-	// derives its own from the same transcript).
-	const planTree = useMemo(() => latestTree(messages), [messages]);
-
 	// ── Session usage (wave-4 stats bar) ──
 	// The money channel: the record's turns log and read-time server Pi
 	// pricing projection. Seeded once on mount (the page doesn't carry turns),
@@ -1200,7 +1320,7 @@ export function Chat({
 	});
 
 	const onSend = () => {
-		if (pending || compacting) return;
+		if (compacting) return;
 		/* FINISH DICTATION FIRST (owner, 2026-10-01): a learner who keeps
 		 * talking right through Enter must not lose the tail — stop the run,
 		 * let the last finals land in the composer, then send the REF value
@@ -1212,7 +1332,7 @@ export function Chat({
 		void dictation.finish().then(doSteerOrSend);
 	};
 	const doSend = () => {
-		if (busy || pending || compacting) return;
+		if (busy || compacting) return;
 		const t = textRef.current.trim();
 		if (!t) return;
 		if (zeroKeys) {
@@ -1242,7 +1362,7 @@ export function Chat({
 	 * time the send's POST resolved, so the steer lands. Idle takes the
 	 * plain send; a raced settle 409s and falls back to exactly that. */
 	const doSteerOrSend = () => {
-		if (pending || compacting) return;
+		if (compacting) return;
 		const t = textRef.current.trim();
 		if (!t) return;
 		if (busy) {
@@ -1251,6 +1371,16 @@ export function Chat({
 			return;
 		}
 		doSend();
+	};
+
+	// The answer to the pending question: the dock's submit, shared with the lesson page's inline form.
+	const answerPending = (output: QuestionAnswerData) => {
+		if (!pending) return;
+		// THE ANSWER IS THE QUESTION CALL'S TOOL RESULT (fork 1, owner 2026-09-26): one input event, one turn.
+		// The reading-thinking draft rides along (owner 2026-10-03) - the check answer is its only carrier.
+		saveQuestionDraft(pending.key, { readingThinking: readingThinkingRef.current });
+		const reading = readingThinkingRef.current.trim() || undefined;
+		submitAnswer(pending.tool, pending.toolCallId, reading ? { ...output, readingThinking: reading } : output, pending.key);
 	};
 
 	return (
@@ -1322,7 +1452,7 @@ export function Chat({
 								spellCheck={false}
 								aria-label="Session title"
 								title="Rename this session"
-								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content]"
+								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent lh-title caret-current outline-none [field-sizing:content]"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
@@ -1343,34 +1473,15 @@ export function Chat({
 								setTitleDraft(titleText);
 								setRenaming(true);
 							}}
-							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-3xl tracking-tight transition-colors hover:bg-accent"
+							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left lh-title transition-colors hover:bg-accent"
 						>
-							{titleText}
+							{titleText.replace(/^(Concept|Path|Practice|Catch-up):\s*/, "")}
 							</button>
 						</Hint>
 							{/* flex-1 spacer: keeps the chips at the right edge AND stays a
 							    drag surface (no carve-out) — the freed bar is grippable. */}
 							<div className="min-w-4 flex-1" aria-hidden="true" />
 					</>
-					)}
-					{/* The plan chip (owner, plan-placement round): session-level
-					    structure beside the phase chip — access to the full-DAG popup
-					    at every width; the marginalia is the wide-screen glance view. */}
-					{planTree && (
-						<Hint label="Open the full plan" side="bottom">
-<button
-							type="button"
-							data-testid="plan-chip"
-							onClick={(e) => {
-								blurAfterPointerClick(e);
-								setPlanOpen(true);
-							}}
-							className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:border-border hover:text-foreground"
-						>
-							<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-							Plan
-						</button>
-</Hint>
 					)}
 					{/* The extraction ring (owner-locked redesign, 2026-09-24): fills
 					    with uncovered vs the chunk threshold, pulses while a run is in
@@ -1379,25 +1490,15 @@ export function Chat({
 					{/* Practice (owner, 2026-10-04): the coverage ring hides —
 				    practice never extracts, so an ever-filling ring with no
 				    run behind it would lie. */}
-					{kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
+					{/* A developer meter: it reads as a spinner (a partial ring) even while the
+				    session only waits for the learner, so it shows with Details on, like the token meter. */}
+					{kind === "teach" && showDetails && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{/* Practice sessions: no phase arc — a quiet Practice tag
 					    instead of the phase chip. */}
-					{kind === "practice" ? (
-						<span
-							data-testid="phase-chip"
-							data-phase="practice"
-							aria-hidden="true"
-							className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
-						>
-							<DumbbellIcon className="size-3" />
-							Practice
-						</span>
-					) : (
-						<PhaseChip phase={phases.at(-1) ?? "probe"} />
-					)}
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
+				<AutoRead scope={chatId} items={requiresReveal ? autoReadItems.filter((x) => x === null || !x.id.startsWith("q:")) : autoReadItems} />
 				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
 				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
@@ -1406,11 +1507,53 @@ export function Chat({
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
 									title="New session"
-									description="The teacher will open by probing what you already know."
+									description="The teacher starts by asking what you already know."
 								/>
 							)}
 
-							{messages.map((m, mi) =>
+							{lessonPage && !pageMode && (
+								<div className="flex justify-end">
+									<button
+										type="button"
+										data-testid="lesson-view-toggle"
+										onClick={() => setPageMode(true)}
+										className="cursor-pointer rounded-sm border border-border px-2 py-1 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent"
+									>
+										Lesson page
+									</button>
+								</div>
+							)}
+							{lessonPage && pageMode ? (
+								<LessonPageView
+									page={projectLessonPageFromView(messages, { ...lessonPage, now: pageNow })}
+									askRuns={askRuns}
+									onShowChat={() => setPageMode(false)}
+									renderSteer={(m) => <SubagentSteerCard message={m} />}
+									renderArtifact={(part, i) => {
+										const Renderer = artifactRenderers[part.type.slice("tool-".length)];
+										return Renderer ? <Renderer key={i} part={part as ArtifactPartProps["part"]} /> : null;
+									}}
+									renderOpenActivity={(activity) =>
+										pending && pending.toolCallId === activity.toolCallId ? (
+											<div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+												<QuestionDock
+													toolName={pending.tool as "quiz" | "probe" | "ask_user_question" | "explain" | "recall"}
+													toolCallId={pending.toolCallId}
+													input={pending.input as never}
+													expanded
+													phase={phases.at(-1) ?? "probe"}
+													onExpand={() => {}}
+													onSubmit={answerPending}
+													initialDraft={questionDraft(pending.key)?.form}
+													onSaveDraft={(form) => saveQuestionDraft(pending.key, { form })}
+													onEscape={dictation.cancel}
+													compactionRunning={compacting}
+												/>
+											</div>
+										) : null
+									}
+								/>
+							) : messages.map((m, mi) =>
 								m.role === "user" && isSubagentSteer(m) ? (
 									// Sub-agent delivery (wake-pipeline steer): NO message bubble — the
 									// artifact card sits in the transcript column directly, full width
@@ -1427,7 +1570,7 @@ export function Chat({
 								// Wave D grouping merged the whole probe into one giant
 								// assistant group — is gone). Never a user bubble: the wake is
 								// scaffolding; the model-facing instruction lives in the adapter.
-								<PhaseDivider key={m.id || `m-${mi}`} phase="plan" />
+								null
 							) : m.role === "user" && m.parts.length > 0 && m.parts.every((p) => p.type.startsWith("data-")) ? (
 								// Marker cards (custom messages, 2026-10-04): user-side
 								// scaffolding — the graph-context pick, the practice
@@ -1485,14 +1628,7 @@ export function Chat({
 									PREPENDED, never a replacement branch: the teach group is a real
 									message with content — a replacement ternary swallowed the entire
 									first lesson block (the Lacan session, 2026-09-27). */}
-									{m.role === "assistant" &&
-									mi > 0 &&
-									phases[mi] === "teach" &&
-									phases[mi - 1] !== "teach" &&
-									teachStepIndex(m.parts) === -1 ? (
-										<PhaseDivider key={`teach-${m.id || `m-${mi}`}`} phase="teach" />
-									) : null}
-									{m.role === "user" ? (
+									{m.role === "user" && opening && mi === messages.findIndex((x) => x.role === "user") ? null /* a button wrote this request: hidden context, the lesson opens with the teacher */ : m.role === "user" ? (
 										/* THE DOCUMENT ROW (owner round, 2026-10-05): no right-aligned
 										    bubble — the transcript reads as a document. User text is a
 										    full-width quote block: muted "You" label, muted rail,
@@ -1511,12 +1647,14 @@ export function Chat({
 										    inset (the band is the authorship mark against the agent's
 										    transparent prose). The "You" label stays — one register
 										    with the thinking labels. */
-										className="my-2 w-full border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card py-1 pl-[14px] pr-4 font-ui text-xs"
+										className="my-3 w-full rounded-xl border bg-card px-4 py-2.5 text-xs"
 									>
 												{/* The rail GROUPS (owner round 4, 2026-10-05): the YOU heading
 												    sits INSIDE the rail, same mono-xs register and same 1ch
 												    rail as the thinking rows — one quote geometry. */}
-												<div className="font-medium uppercase tracking-wide text-muted-foreground">You</div>
+												<div className="mb-0.5 font-medium text-muted-foreground">
+													You
+												</div>
 												<div className="lh-prose whitespace-pre-wrap text-foreground">
 													<PathText text={m.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")} />
 												</div>
@@ -1526,44 +1664,24 @@ export function Chat({
 									<MessageContent className="w-full">
 											{m.parts.map((part, pi) => {
 												const isLastPart = mi === messages.length - 1 && pi === m.parts.length - 1;
-												// The step boundary where teaching begins (round 8): when
-												// the teach flip happens in a LATER step, its PhaseDivider
-												// replaces this boundary's plain hairline.
-												const teachBoundary =
-													m.role === "assistant" &&
-													mi > 0 &&
-													phases[mi] === "teach" &&
-													phases[mi - 1] !== "teach" &&
-													teachStepIndex(m.parts) === pi;
-												// A tool call that errored BACK TO THE AGENT (validation
-												// failure, malformed args) is invisible work — the agent
-												// reads the error and retries. Owner ruling 2026-09-26:
-												// surface the retry loop as one quiet line, any tool,
-												// instead of silence (question tools used to render null,
-												// so a flailing quiz loop read as a stall). Aborts are
-												// terminal — nothing retries — so they stay silent.
-												if (
-													part.state === "output-error" &&
-													part.type.startsWith("tool-") &&
-													part.errorText !== "Operation aborted"
-												) {
-													return (
-														<SystemLine key={`retry-${pi}`} testId="tool-retry">
-															Retrying…
-														</SystemLine>
-													);
-												}
+												// A tool call that errored BACK TO THE AGENT (a guard held a
+												// reply back, malformed args) is invisible work: the agent reads
+												// the error and sends it again. The learner sees nothing of it
+												// (the typing indicator covers the wait); it never stays on screen.
+												if (!showDetails && isInternalPart(part)) return null;
+												if (part.state === "output-error" && part.type.startsWith("tool-")) return null;
 												switch (part.type) {
 													case "text": {
 														const sourceId = textPartMessageId(part.id);
 														const anchor = sourceId && sourceTextParts.get(sourceId) === part.id ? messageAnchorId(sourceId) : undefined;
 														return (
 															<div key={part.id || pi} id={anchor} data-source-message-id={sourceId ?? undefined} className="lh-source-passage">
-																<MessageResponse>{part.text}</MessageResponse>
+																<MessageResponse isAnimating={status === "streaming" && isLastPart}>{part.text}</MessageResponse>
 															</div>
 														);
 													}
 													case "reasoning":
+														if (!reasoningRowVisible(part.text, status === "streaming" && isLastPart)) return null;
 														return (
 															<Reasoning key={pi} isStreaming={status === "streaming" && isLastPart} className="mb-2">
 																<ReasoningTrigger />
@@ -1571,19 +1689,14 @@ export function Chat({
 															</Reasoning>
 														);
 													case "step-start":
-														if (teachBoundary)
-															return <PhaseDivider key={`teach-step-${pi}`} phase="teach" />;
-														return pi > 0 ? <Separator key={pi} className="my-3" /> : null;
+														return stepSeparatorVisible(m.parts, pi, {
+															showDetails,
+															hasArtifactRenderer: name => Boolean(artifactRenderers[name]),
+															isMalformedQuestion: p => !busy && !!malformedQuestions.find(call => call.messageId === p.sourceMessageId && call.contentIndex === p.sourceContentIndex && call.toolCallId === p.toolCallId),
+														}) ? <Separator key={pi} className="my-3" /> : null;
 													case "data-plan-block":
-														// The plan in the chat (wave 4): a frozen snapshot
-														// block — rendered as carried, never re-derived.
-														return (
-															<PlanBlock
-																key={pi}
-																data={part.data as PlanBlockData}
-																onOpen={() => setPlanOpen(true)}
-															/>
-														);
+														// The map is drawn by the side panel's task tree (getLessonTree), never in the transcript.
+														return null;
 													case "tool-quiz":
 													case "tool-probe":
 													case "tool-ask_user_question":
@@ -1600,7 +1713,7 @@ export function Chat({
 														// transcript; answered ones render as graded records.
 														if (part.state === "output-available") {
 															return (
-																<AnsweredCard key={pi} answer={part.output as QuestionAnswerData} input={part.input} />
+																<AnsweredCard key={pi} answer={part.output as QuestionAnswerData} input={part.input} askRun={askRuns.get(part.toolCallId ?? "")} topic={courseCheck ? topicOfStrand(checkMap, part.input) : undefined} />
 															);
 														}
 														return null;
@@ -1618,6 +1731,8 @@ export function Chat({
 														// parts and future artifacts render via the
 														// registry — add renderers there, not here.
 														if (part.type.startsWith("tool-")) {
+															// The active practice problem is in the dock (as a pending quiz is); the card stays as the record afterwards.
+															if (part.type === "tool-problem" && problemCardHidden(part.toolCallId, activeProblem)) return null;
 															const Renderer = artifactRenderers[part.type.slice("tool-".length)];
 															if (Renderer) return <Renderer key={pi} part={part as ArtifactPartProps["part"]} />;
 														}
@@ -1626,6 +1741,7 @@ export function Chat({
 												}
 											})}
 										</MessageContent>
+										{!(status === "streaming" && mi === messages.length - 1) && <MessageListen text={lastTextBlock(m.id, m.parts as { type: string; text?: string }[])?.text ?? ""} />}
 									</Message>
 									)}
 								</Fragment>
@@ -1653,8 +1769,8 @@ export function Chat({
 						    BEFORE beginTurn; the settle kick runs after endTurn). */}
 							{compacting && (
 								<span className="flex items-center gap-2 font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground">
-									<BrailleSpinner label="Compacting context" />
-									<Shimmer duration={1}>COMPACTING CONTEXT…</Shimmer>
+									<BrailleSpinner label="Tidying up" />
+									<Shimmer duration={1}>Tidying up this lesson's notes…</Shimmer>
 								</span>
 							)}
 							{(status === "submitted" || turnInFlight) && (
@@ -1664,6 +1780,10 @@ export function Chat({
 										THINKING…
 									</Shimmer>
 								</span>
+							)}
+							{!busy && !compacting && kind !== "companion" && <ResumeLine chatId={chatId} idleAtOpenMs={idleAtOpenMs} messageCount={nativeMessages.length} />}
+							{!busy && !compacting && !error && endsStopped(nativeMessages) && (
+								<p data-testid="turn-stopped" className="text-sm text-muted-foreground">{STOPPED_REPLY_MESSAGE}</p>
 							)}
 							{openingError && <p role="alert" className="text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 							{error && (
@@ -1692,17 +1812,17 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
-					pending={pending}
+					pending={pageMode ? null : pending}
 					initialQuestionDraft={pending ? questionDraft(pending.key)?.form : undefined}
 					onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
 					practice={activeProblem}
 					compactionRunning={compacting}
+					showDetails={showDetails}
 					onSubmitThinking={submitThinking}
 					chatId={chatId}
 					onModelChange={setSelectedModel}
-					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
-					onOpenPlan={() => setPlanOpen(true)}
 					requiresReveal={requiresReveal}
+					readingNotes={Boolean(lessonPage)}
 					readingThinking={readingThinkingSeed.value}
 					readingThinkingRevision={readingThinkingSeed.revision}
 					onReadingThinking={applyReadingThinking}
@@ -1715,6 +1835,8 @@ export function Chat({
 					dictationSlot={<DictationBar dictation={dictation} />}
 					dictationCancel={dictation.cancel}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
+					courseMap={courseCheck ? <CourseCheckMap map={checkMap} /> : undefined}
+					topic={courseCheck && pending ? topicOfStrand(checkMap, pending.input) : undefined}
 					setupCta={
 						zeroKeys ? (
 							<ZeroKeysPill onOpen={() => setSetupOpen(true)} />
@@ -1754,25 +1876,10 @@ export function Chat({
 							// applies.
 							nextProblem={nextReady}
 							onNext={sendNext}
-							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
+							placeholder={pending ? "Answer above, or just type to ask or think out loud." : nextReady ? "Ask anything, or press Enter for the next one." : undefined}
 						/>
 					}
-					onSubmitAnswer={(output) => {
-						if (!pending) return;
-						// THE ANSWER IS THE QUESTION CALL'S TOOL RESULT (fork 1, owner
-						// 2026-09-26): one input event, one turn — the hook appends
-						// the optimistic graded result (the AnsweredCard shows at
-						// once) and the server's write-ahead persists it before the
-						// turn; the teacher's reaction streams below it. Dismissals
-						// ride the same callback (QuestionAnswerData.dismissed). The
-						// reading-thinking draft rides along (owner 2026-10-03) — the
-						// check answer is its only carrier.
-						saveQuestionDraft(pending.key, { readingThinking: readingThinkingRef.current });
-						const reading = readingThinkingRef.current.trim() || undefined;
-						// The pending-id effect clears this only when the question
-						// actually leaves. An offline preflight keeps the draft visible.
-						submitAnswer(pending.tool, pending.toolCallId, reading ? { ...output, readingThinking: reading } : output, pending.key);
-					}}
+					onSubmitAnswer={answerPending}
 				/>
 				</Conversation>
 
@@ -1790,10 +1897,11 @@ export function Chat({
 						onClose={() => setFigureFocus(null)}
 					/>
 				)}
-				{planOpen && <PlanPopup messages={messages} onClose={() => setPlanOpen(false)} />}
 				<AbortTurnDialog mode={abortAsk} onClose={() => setAbortAsk(null)} onConfirm={confirmAbort} busy={busy} />
 				</div>
 			</div>
+			{/* Where the learner is in the task: a passive picture beside the chat, only for a chat with a lesson plan. */}
+			{kind === "teach" && !pageMode && <TaskTreePanel chatId={chatId} busy={busy} refreshKey={nativeMessages.length} />}
 		</div>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>
@@ -1867,7 +1975,7 @@ export type EscAbortTarget = "mermaid" | "plan" | "setup" | "question" | "proble
  */
 export function initialPromptOwed(messages: readonly { role: string }[], prompt: string | undefined): boolean {
 	if (!prompt) return false;
-	return !messages.some((m) => m.role === "user" || m.role === "assistant");
+	return !messages.some((m) => (m.role === "user" || m.role === "assistant") && !isFolderEntryMessage(m));
 }
 
 export function escAbortTarget(s: {
@@ -1931,8 +2039,10 @@ function DockOverlay({
 	onSaveQuestionDraft,
 	practice,
 	compactionRunning,
+	showDetails,
 	onSubmitThinking,
 	requiresReveal,
+	readingNotes,
 	readingThinking,
 	readingThinkingRevision,
 	onReadingThinking,
@@ -1946,12 +2056,12 @@ function DockOverlay({
 	chatId,
 	onModelChange,
 	onReserve,
-	plan,
-	onOpenPlan,
 	dictationSlot,
 	dictationCancel,
 	setupCta,
 	queuedSteers,
+	courseMap,
+	topic,
 }: {
 	pending: ReturnType<typeof pendingQuestionOf>;
 	initialQuestionDraft?: QuestionFormDraft;
@@ -1959,6 +2069,8 @@ function DockOverlay({
 	/** Compaction running for this chat (round 14) — the docks' submit
 	 *  affordance gate (the server's registry is the real one). */
 	compactionRunning: boolean;
+	/** Developer detail (token meter, model picker) shows only with Details on. */
+	showDetails: boolean;
 	/** The ACTIVE practice problem (practice sessions, 2026-10-04):
 	 *  {toolCallId, input} — dock ownership exactly like a pending
 	 *  question (the composer is replaced); null in teaching sessions. */
@@ -1967,6 +2079,9 @@ function DockOverlay({
 	onSubmitThinking: (text: string) => void;
 	/** Teach-phase pending question: arrives collapsed behind the reveal button (W5). */
 	requiresReveal: boolean;
+	/** The session is reading a document (a lesson page): only then does the
+	 *  "Thinking while reading" notes field mount behind a waiting check. */
+	readingNotes: boolean;
 	/** The reading-thinking draft (owner 2026-10-03) — owned by ChatView so
 	 *  the submit + dismissal seams (outside this overlay) can merge it. */
 	readingThinking: string;
@@ -1987,11 +2102,6 @@ function DockOverlay({
 	/** Reports the dock's settled height (block + gradient) — ChatView's
 	 *  dockReserve state feeds the transcript's spacer from it. */
 	onReserve: (h: number) => void;
-	/** The plan marginalia's content (the bare diagram) — rendered only
-	 *  while a question owns the band. Null until a plan exists. */
-	plan?: React.ReactNode;
-	/** Opens the full-DAG popup (the marginalia + chip share it). */
-	onOpenPlan: () => void;
 	/** The dictation strip (STT wave): rendered in the stats bar's middle
 	 *  slot — the mic button + live meter (components/dictation.tsx). */
 	dictationSlot?: React.ReactNode;
@@ -2004,6 +2114,10 @@ function DockOverlay({
 	/** The persistent setup CTA (BYOK, owner 2026-09-22): the same pill
 	 *  home and /chat/new carry, above the composer while slots are unset. */
 	setupCta?: React.ReactNode;
+	/** The course check's topic strip (components/course-check-map.tsx), above the dock. */
+	courseMap?: React.ReactNode;
+	/** The pending question's course topic, in a course check. */
+	topic?: string;
 }) {
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
 	// Render-fresh bottom state (flicker round): the arrival block below reads
@@ -2097,7 +2211,6 @@ function DockOverlay({
 	// width instantly, so the fade floor never lags behind reality (the old
 	// render-time measurement went stale during drag-resizes and the mount
 	// decision popped late).
-	const [flankW, setFlankW] = useState(0);
 	const flankWRef = useRef(0);
 	// Part A of the same round (the resize mute): any block size change
 	// stamps this — the fold machine ignores scroll events for a beat after,
@@ -2117,7 +2230,6 @@ function DockOverlay({
 			const next = Math.round(block.offsetWidth / 2 - DOCK_W / 2 - 2 * MARGIN_GAP);
 			if (Math.abs(next - flankWRef.current) > 1) {
 				flankWRef.current = next;
-				setFlankW(next);
 				geometryAtRef.current = Date.now();
 			}
 		};
@@ -2353,10 +2465,11 @@ function DockOverlay({
 		<div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ right: sbInset }}>
 			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
 			<div ref={blockRef} className="relative bg-background pb-5">
-				<div className={DOCK}>
+				<div className={`${DOCK} relative`}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
+					{courseMap}
 					{/* The queued-steer indicator (owner spec 2026-10-03): quiet
 					    one-liners above the shell - right-aligned to where its corner
 					    rounding starts, truncated, no background, no container. A
@@ -2366,7 +2479,7 @@ function DockOverlay({
 					    teach-phase check waits — the same cue that collapses it. It
 					    claims dictated speech until the learner reveals the check
 					    (the dock reclaims then). Rides the check answer on submit. */}
-					{pending && requiresReveal && (
+					{pending && requiresReveal && readingNotes && (
 						<ReadingThinkingField
 							value={readingThinking}
 							revision={readingThinkingRevision}
@@ -2407,6 +2520,7 @@ function DockOverlay({
 									onEscape={dictationCancel}
 									dictationClaim={!revealPending}
 									compactionRunning={compactionRunning}
+									topic={topic}
 								/>
 							) : practice ? (
 								<PracticeDock
@@ -2424,6 +2538,8 @@ function DockOverlay({
 							) : (
 								composer
 							)}
+							{/* C14: a waiting question never blocks typing something else. The composer rides under the dock. */}
+							{pending && !practice && <div className="border-t" data-testid="composer-under-question">{composer}</div>}
 						</div>
 					</div>
 					</div>
@@ -2439,6 +2555,8 @@ function DockOverlay({
 						dictationSlot={dictationSlot}
 						chatId={chatId}
 						onModelChange={onModelChange}
+						modelRefreshKey={turns}
+						quiet={!showDetails}
 					/>
 					{/* The scroll-down disc (moved here from the Conversation,
 					    owner refinement round 2026-09-24): anchored to the BLOCK's
@@ -2451,35 +2569,8 @@ function DockOverlay({
 					    overlay is none by default. The isAtBottom/scrollToBottom
 					    context still reaches it — DockOverlay is a Conversation
 					    child. */}
-					<ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />
+					<ConversationScrollButton className="pointer-events-auto bottom-full left-auto right-6 mb-2 translate-x-0" />
 				</div>
-				{/* The plan marginalia (owner, plan-placement round): the bare
-				    diagram in the band's right flank — boundaless, meet-fitted, part
-				    of the lesson's page rather than a floating widget. Mounted only
-				    while a question owns the band (its reserved height is the canvas);
-				    folding the dock fades + blurs it out of existence, so reading
-				    the transcript in full wipes the margin clean. Click → popup.
-				    Width (owner, resize round): the box shrinks continuously with
-				    the flank; below MARGIN_MIN_W it FADES (never pops away — no
-				    mid-question unmount), and widening past the floor fades it
-				    back in. */}
-				{pending && plan && (
-					<Hint label="Open the full plan" side="bottom">
-<button
-						type="button"
-						data-testid="plan-marginalia"
-						onClick={onOpenPlan}
-						style={{ left: `calc(50% + ${DOCK_W / 2 + MARGIN_GAP}px)` }}
-						className={`absolute bottom-5 right-4 top-0 cursor-pointer transition-[filter,opacity] duration-300 ease-out ${
-							expanded && flankW >= MARGIN_MIN_W
-								? "pointer-events-auto opacity-100 blur-0"
-								: "pointer-events-none opacity-0 blur-md"
-						}`}
-					>
-						{plan}
-					</button>
-</Hint>
-				)}
 			</div>
 		</div>
 	);

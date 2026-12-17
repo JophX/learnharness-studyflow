@@ -1090,7 +1090,7 @@ describe("the key-presence turn gate (provider-key interlude, 2026-09-25)", () =
 			assert.equal(body.code, "provider_key_missing");
 			assert.equal(body.provider, "together", "the envelope names whose key is gone");
 			assert.deepEqual(body.slots, ["strong"], "the conversation tier is the affected slot");
-			assert.equal(body.error, "No Together key is set — add one in Settings → Keys", "the human line names the provider");
+			assert.equal(body.error, "No Together key is set — add one in Settings → Providers", "the human line names the provider");
 			assert.equal(isTurnRunning(chat.id), false, "the refusal never registers a live turn");
 			assert.equal(chatStore.getChat(chat.id)!.messages.length, 0, "no write-ahead persist before the gate");
 		} finally {
@@ -1319,12 +1319,12 @@ it("explain tool call persists as a pending part; the free-text answer reveals t
 	const chat = createConfiguredChat("Test: explain mechanic");
 	createdChats.push(chat.id);
 
-	// Free-recall armed: the mechanic swap is the ONLY change to the registry.
+	// Free recall armed: explain leads, and quiz stays for varied checks (10 Nov).
 	const tools = createTeacherTools(
 		{ chatId: chat.id, chatStore, jobStore, spawn: () => {} },
 		{ explain: true },
 	);
-	assert.ok(tools.explain && !tools.quiz, "explain armed, quiz dropped — one quizzing tool");
+	assert.ok(tools.explain && tools.quiz, "explain armed, quiz kept for variety");
 
 	const factory: Parameters<typeof handleChatRequest>[1] = (opts) =>
 		createTeacherAgent(undefined, { engine, messages: opts.messages, tools });

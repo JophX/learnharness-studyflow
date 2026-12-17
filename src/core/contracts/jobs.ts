@@ -8,7 +8,7 @@
  */
 import type { CallUsage } from "./chat.ts";
 import type { LhMessage, LhMarkerMessage } from "../native-messages.ts";
-import { newHandoffMessage } from "../native-messages.ts";
+import { newHandoffMessage, newLessonStartMessage } from "../native-messages.ts";
 
 // ─── Async sub-agent jobs (docs/archive/vision.md §2.5; docs/archive/plan.md Wave 0 protocol) ────────────
 
@@ -35,6 +35,8 @@ export interface JobRecord {
 	/** The sub-agent's result (steer-artifact payload). */
 	result?: unknown;
 	error?: string;
+	/** Times the recovery sweep re-ran this job after its process died (bounded: no job re-bills forever). */
+	respawns?: number;
 	/** Money channel (observability, 2026-09): accumulated token usage of
 	 * the sub-agent's run, written by the runner as steps complete. Cost is
 	 * inferred at read time (core/prices.ts). Absent on pre-2026-09 jobs and
@@ -211,6 +213,8 @@ export interface DemoResult {
 	/** The builder sub-agent headlessly executed the demo before delivery. */
 	tested: true;
 	notes?: string;
+	/** Labs only: what the visual critic said and what became of it (docs/LESSON_ARCHITECTURE.md 5.3). */
+	critic?: { verdict: "pass" | "fix" | "skipped"; fixes: string[]; purpose?: string[]; revised: boolean; accepted: boolean; note?: string };
 }
 
 export interface VisualToolInput {
@@ -345,7 +349,7 @@ export function isSubagentFailure(
 function steerText(kind: JobKind, result: ResearchResult | DemoResult | VisualResult | PdfResult): string {
 	if (isSubagentFailure(kind, result)) {
 		if (kind === "research")
-			return `${(result as ResearchResult).brief}\n\nContinue with what you can establish and flag the uncertainty to the learner.`;
+			return `${(result as ResearchResult).brief}\n\nSay once, in one sentence, what could not be found. Ask the learner nothing new (what they were last asked stands). Continue with what you can establish and flag the uncertainty.`;
 		if (kind === "demo")
 			return `The demo "${(result as DemoResult).title}" could not be built: ${
 				(result as DemoResult).notes ?? "unknown reason"
@@ -438,6 +442,11 @@ function abortText(kind: JobKind): string {
 
 export function buildProbeHandoffSteer(chatId: string): SteerMessage {
 	return newHandoffMessage(chatId);
+}
+
+/** The wake that starts a lesson session opened by Study: the handoff path with the lesson-start text. */
+export function buildLessonStartSteer(chatId: string, text?: string, again?: string): SteerMessage {
+	return newLessonStartMessage(chatId, text, again);
 }
 
 /** True when the transcript already carries this steer — idempotent

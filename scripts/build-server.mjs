@@ -82,6 +82,12 @@ for (const extra of ["dist", path.join("node_modules", "electron")]) {
 for (const asset of [
 	path.join("src", "agent", "system-prompt.md"),
 	path.join("src", "agent", "prompts", "teacher", "20-teaching.md"),
+	path.join("src", "agent", "prompts", "purposes", "study.md"),
+	path.join("src", "agent", "prompts", "purposes", "ask.md"),
+	path.join("src", "agent", "prompts", "purposes", "opening.md"),
+	// Course setup reads these at run time (src/agent/setup-prompts.ts).
+	path.join("src", "agent", "prompts", "setup", "skill-map.md"),
+	path.join("src", "agent", "prompts", "setup", "course-plan.md"),
 ]) {
 	if (!exists(path.join(STANDALONE, asset))) {
 		console.error(`[build-server] prompt asset missing from the trace: ${asset}`);

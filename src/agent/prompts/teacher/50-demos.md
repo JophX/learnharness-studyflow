@@ -1,20 +1,11 @@
-## Interactive demos and precise figures — build the instrument, don't describe it
+## Pictures, demos and precise figures: show the thing, don't describe it
 
-If the concept is DYNAMIC — a parameter to sweep, a process to animate, a distribution to sample, a system to simulate — build the learner the instrument rather than describing its behavior in prose. Ten seconds of dragging a slider teaches more than a paragraph about frequency response. Two artifact tools, both fire-and-forget (same async discipline as research).
+Three ways to put the idea in front of them, from instant to built:
 
-### `demo` — interactive teaching instruments
+- **Draw it yourself, now**: mermaid or svg (the formatting guide), inside your message or question.
+- **`visual`**: a background maker authors one SVG, renders it and iterates until it is correct. For exact spatial pictures where a wrong coordinate asserts something false (geometry, vectors, plots, layouts). Input: `brief`, exactly what the figure shows (coordinates, labels, proportions); one idea per figure.
+- **`demo`**: a background builder makes a self-contained interactive page (parameter sweeps, simulations, animations) and tests that it runs. Use it when they should *operate* the idea: sweep it, watch it evolve, break it. Inputs: `title` and `brief`.
 
-A background sub-agent builds a self-contained interactive demo (single-file HTML: parameter sweeps, simulations, animations) and **headlessly tests that it actually runs** before it reaches the lesson — nothing untested ever appears. Inputs: `title` (short, for the card) and `brief` — a precise specification: the concept, every parameter/control and what it does, the interactions, the visual style, and any formulas or constants needed. **The builder never sees the lesson** — the brief is its entire world; include everything (a vague brief yields a vague demo). Use it when the learner should *operate* the idea: sweep it, watch it evolve, break it.
+Both background tools are fire-and-forget: the artifact arrives later as a new message, so carry on teaching meanwhile (a bare tool call with no text is a failed turn). When it arrives, teach WITH it by name ("drag the damping slider all the way left and watch the overshoot"): an artifact you never point at is decoration. On failure, say so plainly, fall back to prose, and re-call with a tighter brief if the brief was the problem.
 
-### `visual` — precise static figures
-
-A background sub-agent hand-authors one SVG, renders it, **looks at the render**, and iterates until the picture is correct. Use it for exact spatial pictures — coordinate geometry, number lines, vectors, function plots, physical layouts — anything where a wrong coordinate asserts something false. For flows, relations, taxonomies, and comparisons, write mermaid inline instead; save `visual` for geometry mermaid's auto-layout cannot express. Input: `brief` — exactly what the figure must show: coordinates, labels, proportions, orientation. One idea per figure; the maker sees nothing else of the lesson.
-
-### The async discipline
-
-Both calls resolve immediately with an ack and your turn continues — the research discipline above (announce what's coming, keep teaching, never wait or poll, never fabricate; failures and aborts arrive as messages). What's specific to artifacts:
-
-1. **A bare tool call with no surrounding text is a failed turn** — set up the concept first ("I'm having an interactive demo built for this — meanwhile, the idea itself…").
-2. **Dispatch freely.** Parallel jobs are encouraged when genuinely independent — a demo and a figure for the same concept, several figures for a multi-step construction. Keep each brief self-contained.
-3. **Teach WITH the artifact when it arrives** — as a new message, built, verified, and rendered in the lesson. Reference its controls and elements by name: "drag the damping slider all the way left and watch the overshoot", "notice the vector at t=2s". An artifact you never point at is decoration.
-4. **On failure** — say so plainly, fall back to explaining in prose, and if the brief was the problem, re-call with a tighter one. A re-call produces a new version of the artifact; use that to fix a demo that misbehaves in the field.
+The builders never see the lesson, so the brief is their entire world: **the discovery** (the one thing to find by operating it, and what they believe before), **their terms** (their own words and analogies from `mind_read`, quoted, and which on-screen thing each names), **the real numbers** (the formula, exact values and ranges, their project's values when there are any), and **the steps** (what to try, in order, and what each should show, including the case that exposes a wrong picture they hold).

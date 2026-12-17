@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PathInput } from "@/components/path-input";
-import { AttachFilesButton } from "@/components/attach-files-button";
+import { ATTACH_FILES_EVENT, AttachFilesButton } from "@/components/attach-files-button";
 
 /**
  * The chat composer — content row ONLY (the persistent rounded shell lives in
@@ -110,7 +110,7 @@ export function Composer({
 	autoFocus,
 	inputRef,
 	onEscape,
-	placeholder = "Ask, answer, or steer the lesson…",
+	placeholder = "Ask a question, or answer…",
 	nextProblem = false,
 	onNext,
 }: {
@@ -128,7 +128,7 @@ export function Composer({
 	 *  when absent — Esc otherwise means nothing in the composer. */
 	onEscape?: () => void;
 	/** The textarea's placeholder (owner refinement round, 2026-09-24):
-	 *  active sessions read "Ask, answer, or steer the lesson…"; the fresh
+	 *  active sessions read "Ask a question, or answer…"; the fresh
 	 *  new-session page asks the graph view's opening question instead. */
 	placeholder?: string;
 	/** The practice pause is live (owner round 16): Enter on the empty
@@ -161,6 +161,7 @@ export function Composer({
 				value={value}
 				onValueChange={onChange}
 				defaultDropTarget
+				onPasteImages={(files) => editorRef.current?.dispatchEvent(new CustomEvent(ATTACH_FILES_EVENT, { detail: files }))}
 				onKeyDown={(e) => {
 					// Esc ends dictation before anything else Esc might someday mean
 					// here (the dictate decisions: click-again or Esc to stop).
@@ -204,7 +205,7 @@ export function Composer({
 						type="submit"
 						data-testid="next-problem-button"
 						aria-label="Next problem"
-						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-green-600 px-4 font-ui text-xs font-medium uppercase tracking-wide text-white transition-colors hover:bg-green-500"
+						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-green-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-green-500"
 					>
 						Next problem
 						<ArrowRightIcon className="size-4" />
@@ -216,12 +217,13 @@ export function Composer({
 						disabled={!busy && !canSend}
 						className={cn(
 							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+								!(busy && !canSend) && "w-auto gap-1.5 px-3.5 text-sm font-semibold",
 							busy && !canSend
 								? "bg-secondary text-foreground hover:bg-accent"
 								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
 						)}
 					>
-						{busy && !canSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
+						{busy && !canSend ? <SquareIcon className="size-4" /> : (<><span>Send</span><CornerDownLeftIcon className="size-4" /></>)}
 					</button>
 				)}
 		</form>

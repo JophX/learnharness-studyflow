@@ -10,8 +10,10 @@ import { MenuShell } from "@/components/menu-shell";
 import { Hint } from "@/components/ui/hint";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
 import { useModelCatalog } from "@/components/model-catalog";
+import { dedupedFetch } from "@/lib/dedupe-fetch";
 export { useModelCatalog } from "@/components/model-catalog";
 import { defaultOrderLevel, populateLevel, THINKING_LABEL } from "@/components/thinking-default";
+import { okJson } from "@/lib/ok-json";
 
 /** provider:id → known contextWindow over the cached catalog, mirroring
  * the server's catalogContextLimits join. CLI aliases have no global
@@ -37,7 +39,10 @@ export function catalogLimits(catalog: Pick<ModelCatalogResponse, "models">): Ma
  * changing the new-session default. Unpicked reads "—" (the
  * no-factory-fallback language: the UI never presents a default model).
  */
-export function ModelControl({ chatId, onModelChange }: { chatId?: string; onModelChange?: (model: string | undefined) => void }) {
+export function ModelControl({ chatId, onModelChange, refreshKey }: { chatId?: string; onModelChange?: (model: string | undefined) => void;
+	/** Changes whenever the session record may have changed server-side (a settled turn: the probe
+	 *  hands over to an Opus course session) — the chip then re-reads the stored settings. */
+	refreshKey?: unknown }) {
 	const { catalog, refresh } = useModelCatalog();
 	const [models, setModels] = useState<ModelsSettings | undefined>();
 	// A successful read with no settings is a legacy session; undefined
@@ -63,8 +68,8 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 					/* same read-only posture as a models-section failure */
 				});
 		}
-		fetch("/api/settings")
-			.then((r) => r.json() as Promise<{ settings: { models?: ModelsSettings } | null }>)
+		dedupedFetch("/api/settings", { shareMs: 0 })
+			.then((r) => okJson<{ settings: { models?: ModelsSettings } | null }>(r))
 			.then((body) => setModels(body.settings?.models ?? undefined))
 			.catch(() => {
 				/* the record fetch failing leaves the control read-only
@@ -75,7 +80,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 
 	useEffect(() => {
 		readRecord();
-	}, [readRecord]);
+	}, [readRecord, refreshKey]);
 
 	useSettingsSaved((section) => {
 		if (section === "models") readRecord();
@@ -236,8 +241,10 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 	}, [refresh]);
 
 	useEffect(() => {
-		const onCycleThinking = () => {
+		const onCycleThinking = (ev: Event) => {
 			if (levels.length === 0) return;
+			const d = (ev as CustomEvent<{ handled: boolean } | null>).detail;
+			if (d) d.handled = true;
 			const idx = effectiveLevel === undefined ? -1 : levels.indexOf(effectiveLevel);
 			const next = levels[(idx + 1) % levels.length];
 			if (next === undefined) return;
@@ -345,7 +352,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 						onPick={pickModel}
 						footer={
 							catalog && catalog.models.length === 0
-								? "No models — add a provider key in Keys"
+								? "No models — add a provider key in Settings → Providers"
 								: chatId
 									? "This session's model"
 									: "Strong tier — the default for new sessions"

@@ -35,9 +35,15 @@ export interface ChatStore {
 	/** Create a session record (persisted immediately). */
 	/** Create a session record; kind "practice" marks a practice session
 	 *  (absent = teach, the default). */
-	createChat(title: string, kind?: "practice"): ChatRecord;
+	createChat(title: string, kind?: "practice" | "companion"): ChatRecord;
 	/** The full record, or null if unknown id / corrupt file. */
 	getChat(id: string): ChatRecord | null;
+	/** File a session in a folder (slug), or take it out with null. */
+	setFolder(id: string, folder: string | null): void;
+	/** Mark a session as a course-design session. */
+	markPlanner(id: string): void;
+	/** Record what a session is about and where it sits in its folder. */
+	patchChat(id: string, patch: Pick<ChatRecord, "concepts" | "lesson" | "atLesson" | "planLesson" | "planCourse" | "exam" | "studyflow" | "purpose" | "catchUp" | "opening" | "titleByUser" | "kind" | "runbook">): void;
 	/** All sessions, newest activity first (the sidebar's list view). */
 	listChats(): ChatSummary[];
 	/** Persist the full native message list (the record IS the agent

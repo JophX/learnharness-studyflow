@@ -34,6 +34,7 @@ import {
 	type QuestionAnswerData,
 	type QuestionDraft,
 } from "../src/core";
+import { getAutoRead } from "../lib/auto-read";
 
 export type SessionStatus = "ready" | "submitted" | "streaming" | "error";
 
@@ -339,7 +340,9 @@ export class SessionModel {
 	 *  never persisted (write-ahead happens only on acceptance), so the
 	 *  retry waits out the running turn and re-POSTs the SAME body. */
 	async postInputEvent(input: ChatInput, signal?: AbortSignal): Promise<Response> {
-		const body = JSON.stringify({ chatId: this.chatId, input });
+		// How the learner takes the turn: with read aloud on they hear it, so the teacher writes it to be heard (State: "Ear").
+		const listening = typeof window !== "undefined" && getAutoRead();
+		const body = JSON.stringify({ chatId: this.chatId, input, ...(listening ? { listening: true } : {}) });
 		const init: RequestInit = {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -349,7 +352,7 @@ export class SessionModel {
 		let response = await this.fetch("/api/chat", init);
 		let waited = 0;
 		while (response.status === 409) {
-			await response.body?.cancel().catch(() => {});
+			await response.body?.cancel().catch(() => {}); // draining a busy reply before the retry; a failed cancel loses nothing
 			if (signal?.aborted || waited >= this.waitMaxMs) return response;
 			await delay(this.pollMs, signal);
 			waited += this.pollMs;
@@ -457,7 +460,7 @@ export class SessionModel {
 				const result = agent.result as
 					| { content?: Array<{ type?: string; text?: string }>; details?: unknown }
 					| null;
-				const text = result?.content?.find((c) => c.type === "text")?.text ?? "The tool call failed.";
+				const text = result?.content?.find((c) => c.type === "text")?.text ?? "That step did not work.";
 				this.mutate(() => {
 					this.executions = new Map(this.executions).set(agent.toolCallId, {
 						isError: agent.isError,
@@ -518,7 +521,7 @@ export class SessionModel {
 				}
 			}
 		} finally {
-			await reader.cancel().catch(() => {});
+			await reader.cancel().catch(() => {}); // cleanup after the stream ended or failed; the stream's own error was already reported
 			reader.releaseLock();
 			// A cancelled consume may finish after its replacement has entered
 			// Thinking. Only the current owner can settle shared state.

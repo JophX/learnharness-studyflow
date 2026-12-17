@@ -12,7 +12,7 @@
  * slot row carries the shared dropdown (fuzzy search, arrow-walk, Enter
  * pick — ModelMenuList/ThinkingMenuList from ./model-menu.tsx) over the
  * FEDERATED catalog (/api/models serves only keyed providers, fresh per
- * call — saving a key in Keys immediately widens this picker). The
+ * call — saving a key in Providers immediately widens this picker). The
  * vision slot filters to image-capable models (Model.input). The slots
  * live in the `models` settings section (PUT /api/settings/models — slot
  * pins are engine-level, not per-chat); the rest of the section writes
@@ -65,6 +65,8 @@ import {
 	MODEL_SLOTS,
 	SEARCH_ENGINES,
 	resolveSettings,
+	resolveSessionRole,
+	SESSION_ROLES,
 	isFileAccessFolder,
 	type AgentSettings,
 	type CompactionSettings,
@@ -76,6 +78,7 @@ import {
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { prettyModel } from "@/components/usage-format";
 import { cn } from "@/lib/utils";
+import { okJson } from "@/lib/ok-json";
 import { SettingsGroup, SettingsRow, SettingsMenuTrigger, Toggle, CommitInput } from "./controls.tsx";
 import { ModelMenuList, ThinkingMenuList } from "./model-menu";
 import { ChatGPTBackgroundAccess } from "./chatgpt-connection";
@@ -84,16 +87,41 @@ import { NativeSubscriptionBackgroundAccess } from "./subscription-connections";
 /** One slot's display identity — the tier's roster as the row hint rides
  *  with the resolved default (owner: the hint ALWAYS names the default). */
 const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
-	strong: { label: "Strong", roster: "The main model for your sessions" },
-	cheap: { label: "Cheap", roster: "The assistants that research, build demos, and grade your work" },
-	vision: { label: "Vision", roster: "The assistants that draw and read PDFs" },
+	strong: { label: "Main model", roster: "Teaches and checks what you know" },
+	cheap: { label: "Helper model", roster: "Researches, builds demos and grades your work" },
+	vision: { label: "Pictures and PDFs", roster: "Draws figures and reads PDFs" },
+};
+
+/** Session roles in plain words. */
+const ROLE_WORDS: Record<string, string> = {
+	planner: "Planning your course",
+	teacher: "Teaching",
+	prober: "Checking what you know",
+	tutor: "Answering your questions",
+	ask: "Quick questions",
+	background: "Background work",
+	explorer: "Exploring your material",
 };
 
 /** The owner's final toggleable-tool list (confirm with the user before
  *  changing — the Teacher stream settled this 2026-09-19). */
 export const TOGGLE_TOOLS = ["research", "demo", "visual", "pdf"] as const;
 
+/** Plain names for the per-tool switches (shown only under Advanced). */
+const TOOL_WORDS: Record<(typeof TOGGLE_TOOLS)[number], string> = {
+	research: "Look things up online",
+	demo: "Build small interactive demos",
+	visual: "Draw diagrams and visuals",
+	pdf: "Read PDFs",
+};
+
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/** A prompt file's name for the learner: no folder, number or extension ("teacher/05-method.md" reads "Method"). */
+export function plainPromptName(path: string): string {
+	const base = path.split("/").pop()!.replace(/\.md$/, "").replace(/^\d+-/, "").replace(/-/g, " ").trim();
+	return base ? base[0]!.toUpperCase() + base.slice(1) : "Instructions";
+}
 
 /** SegmentInfo as GET /api/settings/prompts returns it. */
 interface SegmentInfo {
@@ -138,8 +166,9 @@ export function composeRemoveFolder(agent: AgentSettings | undefined, folder: st
 }
 
 /** The quizzing mechanics (owner 2026-09-27): a segmented control, not a
- *  toggle — exactly one mechanic is ever active. `explain: true` arms
- *  free-recall (explain in, quiz out); anything else is multiple choice.
+ *  toggle — exactly one mechanic leads. `explain: true` makes free recall
+ *  the main way (the course check carries only it; lessons lead with it and
+ *  mix in choices, 10 Nov); anything else leads with multiple choice.
  *  `quiz` itself is never written (mechanics-managed — see quizMechanics
  *  in agent/tools.ts). Pure — exported for tests. */
 export function composeQuizMechanics(agent: AgentSettings | undefined, mechanics: "choice" | "free"): AgentSettings {
@@ -268,6 +297,7 @@ function MenuTrigger({
 	onClick,
 	widthClass,
 	disabled,
+	disabledReason,
 	hint,
 }: {
 	value: string;
@@ -285,6 +315,8 @@ function MenuTrigger({
 	widthClass: string;
 	/** The no-key search state grays the whole row; the trigger follows. */
 	disabled?: boolean;
+	/** Why it is disabled, shown as a tooltip. */
+	disabledReason?: string;
 }) {
 	const button = (
 		<SettingsMenuTrigger
@@ -296,6 +328,7 @@ function MenuTrigger({
 				if (!disabled) onClick();
 			}}
 			unavailable={disabled}
+			title={disabled ? disabledReason : undefined}
 			className={widthClass}
 		/>
 	);
@@ -317,7 +350,10 @@ export function AgentSection({
 	onSectionChange,
 	onModelsChange,
 	onCompactionChange,
+	initialAdvanced = false,
 }: {
+	/** Start with the model machinery unfolded (tests). */
+	initialAdvanced?: boolean;
 	agent: AgentSettings | undefined;
 	fileAccessError?: string | null;
 	/** The `models` section (slot pins — engine-level, PUT /api/settings/models). */
@@ -353,12 +389,12 @@ export function AgentSection({
 	/** One open dropdown for the whole section: which slot (or the search
 	 *  row), which kind. */
 	const [openMenu, setOpenMenu] = useState<{ target: ModelSlotName | "search"; kind: "model" | "thinking" | "engine" | "cache" } | null>(null);
-	const [advancedModels, setAdvancedModels] = useState(false);
+	const [advancedModels, setAdvancedModels] = useState(initialAdvanced);
 	const menuAnchorRef = useRef<HTMLSpanElement>(null);
 
 	const refreshSearch = () =>
 		fetch("/api/search")
-			.then((r) => r.json())
+			.then(okJson)
 			.then((body: { available: boolean; engine: string | null; reason: string }) => setSearch(body))
 			.catch(() => setSearch(null));
 
@@ -371,9 +407,9 @@ export function AgentSection({
 	 *  initial mount fetch below owns the loading/null state). */
 	const readPrompts = useCallback(() => {
 		fetch("/api/settings/prompts")
-			.then((r) => r.json())
+			.then(okJson)
 			.then((body: PromptView) => setPrompts(body))
-			.catch(() => {});
+			.catch(() => {}); // background re-read: the last good view stays and the next settings change re-reads it
 	}, []);
 
 	// The shared catalog seeds the first frame and refreshes per mount and
@@ -388,11 +424,11 @@ export function AgentSection({
 
 	useEffect(() => {
 		fetch("/api/settings/prompts")
-			.then((r) => r.json())
+			.then(okJson)
 			.then((body: PromptView) => setPrompts(body))
 			.catch(() => setPrompts(null));
 		fetch("/api/keys")
-			.then((r) => r.json())
+			.then(okJson)
 			.then((body: { keys: { id: string; present: boolean }[] }) => {
 				const present: Partial<Record<SearchEngineId, boolean>> = {};
 				for (const { id, envVar } of SEARCH_ENGINES) {
@@ -400,7 +436,7 @@ export function AgentSection({
 				}
 				setEngineKeys(present);
 			})
-			.catch(() => {});
+			.catch(() => {}); // background re-read: the last good view stays and the next settings change re-reads it
 	}, []);
 
 	// The reason line re-reads /api/search AFTER an engine write lands —
@@ -522,7 +558,7 @@ export function AgentSection({
 		return (
 			<div key={info.path} data-testid={`prompt-segment-${info.path}`}>
 				<SettingsRow
-					label={info.path}
+					label={plainPromptName(info.path)}
 					// Overhaul rulings (2026-09-26, refined): the small text
 					// states WHICH VERSION IS IN USE — nothing when the
 					// default composes (even with a saved override sitting
@@ -539,7 +575,8 @@ export function AgentSection({
 						<Toggle
 							checked={info.enabled}
 							disabled={!fileExists}
-							label={`prompt ${info.path}`}
+							title={fileExists ? undefined : "Write your own version under Show text first, then switch it on"}
+							label={`${plainPromptName(info.path)} instructions`}
 							onChange={(on) => onSectionChange(composePromptSwitch(agent, info.path, on))}
 						/>
 					</span>
@@ -550,14 +587,14 @@ export function AgentSection({
 						setOpenSegment(open ? null : info.path);
 						setSegmentStatus(null);
 					}}
-					className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+					className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 				>
 					{open ? "Hide text" : "Show text"}
 				</button>
 				{open && (
 					<div className="mt-1 flex flex-col gap-2">
 						<div>
-							<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">Source</p>
+							<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground">Source</p>
 							<textarea
 								readOnly
 								value={info.sourceText}
@@ -566,7 +603,7 @@ export function AgentSection({
 							/>
 						</div>
 						<div>
-							<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">Override</p>
+							<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground">Override</p>
 							<textarea
 								value={segmentDraft[info.path] ?? info.overrideText ?? ""}
 								onChange={(e) => setSegmentDraft({ ...segmentDraft, [info.path]: e.target.value })}
@@ -579,11 +616,12 @@ export function AgentSection({
 							<button
 								type="button"
 								disabled={!dirty}
+								title={dirty ? undefined : "Nothing changed to save yet"}
 								onClick={() => void saveSegment(info.path, segmentDraft[info.path] ?? "")}
 								className={
 									dirty
 										? "text-xs text-foreground underline-offset-2 hover:underline"
-										: "cursor-not-allowed text-xs text-muted-foreground/40 underline-offset-2"
+										: "cursor-not-allowed text-xs text-muted-foreground underline-offset-2"
 								}
 							>
 								Save
@@ -592,7 +630,7 @@ export function AgentSection({
 								<button
 									type="button"
 									onClick={() => void deleteSegment(info.path)}
-									className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-red-500 hover:underline"
+									className="text-xs text-muted-foreground underline-offset-2 hover:text-red-500 hover:underline"
 								>
 									Delete
 								</button>
@@ -604,7 +642,7 @@ export function AgentSection({
 							    open at a time (openSegment), so one shared
 							    status reads unambiguously. */}
 							{segmentStatus && (
-								<p className="text-xs text-muted-foreground/70" data-testid="segment-status">
+								<p className="text-xs text-muted-foreground" data-testid="segment-status">
 									{segmentStatus}
 								</p>
 							)}
@@ -627,6 +665,13 @@ export function AgentSection({
 	return (
 		<>
 			<SettingsGroup label="Models" testid="group-models">
+				{(() => {
+					const main = models?.strong?.model ?? slots?.strong?.model;
+					const level = models?.strong?.thinkingLevel ?? slots?.strong?.thinkingLevel;
+					const who = !main ? "your AI" : main.provider === "anthropic" || main.provider === "claude-code" ? "Claude" : main.provider === "google" ? "Gemini" : main.provider === "openai" || main.provider === "chatgpt" ? "ChatGPT" : main.provider;
+					const quality = level === "off" || level === "minimal" || level === "low" ? "fast" : level === "high" || level === "xhigh" || level === "max" ? "high" : "balanced";
+					return <p data-testid="models-summary" className="font-prose text-(length:--lh-prose-size)">Uses {who}; quality: {quality}</p>;
+				})()}
 				<button
 					type="button"
 					data-testid="models-advanced"
@@ -635,7 +680,7 @@ export function AgentSection({
 					className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
 				>{advancedModels ? "Hide advanced settings" : "Show advanced settings"}</button>
 				{catalogFailed && <p role="alert" className="text-xs text-red-400">Model catalog could not be loaded. Check the connection and retry. <button type="button" className="underline" onClick={refreshCatalog}>Retry</button></p>}
-				{MODEL_SLOTS.map((slot) => {
+				{advancedModels && MODEL_SLOTS.map((slot) => {
 					const override = models?.[slot];
 					const modelId = override?.model?.id ?? "";
 					const provider = override?.model?.provider ?? "";
@@ -702,6 +747,7 @@ export function AgentSection({
 									testid={`slot-cache-${slot}`}
 									open={thisMenuOpen === "cache"}
 									disabled={!override?.model}
+									disabledReason="Choose a model first"
 									onClick={() => setOpenMenu(thisMenuOpen === "cache" ? null : { target: slot, kind: "cache" })}
 									widthClass="w-40"
 								/>}
@@ -738,7 +784,7 @@ export function AgentSection({
 											}}
 											footer={
 												catalog && catalog.length === 0
-													? "No models — add a provider key in Keys"
+													? "No models — add a provider key in Settings → Providers"
 													: "Runs every agent of this tier"
 											}
 										/>
@@ -769,7 +815,20 @@ export function AgentSection({
 				})}
 			</SettingsGroup>
 
-			<SettingsGroup label="Tools" testid="group-tools">
+			{advancedModels && <SettingsGroup label="Which model does what" testid="group-session-roles">
+				{SESSION_ROLES.map((role) => {
+					const spec = resolveSessionRole(role, { version: 1, models, agent });
+					return (
+						<SettingsRow key={role} label={ROLE_WORDS[role] ?? role} testid={`session-role-${role}`}>
+							<span className="text-sm text-muted-foreground">
+								{spec?.model ? `${prettyModel(spec.model.id)}${spec.thinkingLevel ? `, ${spec.thinkingLevel}` : ""}` : "-"}
+							</span>
+						</SettingsRow>
+					);
+				})}
+			</SettingsGroup>}
+
+			<SettingsGroup label="Tutor abilities" testid="group-tools">
 				{/* The prober's graph tools (wave 7, owner ruling 2026-09-23):
 				    FIRST row of the group — its subject is the map, its
 				    mechanism is agent capability, so it lives in Tools but
@@ -777,11 +836,11 @@ export function AgentSection({
 				    (agent.graphTools), the search-row hint discipline: a
 				    smaller line under it explaining what it is — this
 				    connects prior sessions' knowledge into new ones. */}
-				{(() => {
+				{advancedModels && (() => {
 					const graphOn = graph?.enabled ?? true;
 					return (
 						<SettingsRow
-							label="Graph tools"
+							label="Use my knowledge map"
 							hint={graphOn ? "Lets the tutor consult your knowledge map between sessions" : "Graph is disabled"}
 							testid="graph-tools-row"
 							dimmed={!graphOn}
@@ -789,27 +848,28 @@ export function AgentSection({
 							<Toggle
 								checked={agent?.graphTools?.enabled ?? true}
 								disabled={!graphOn}
-								label="graph tools"
+								title={graphOn ? undefined : "The knowledge map is turned off, so there is nothing to switch"}
+								label="knowledge map access"
 								onChange={(on) => onSectionChange(composeGraphTools(agent, on))}
 							/>
 						</SettingsRow>
 					);
 				})()}
 				{/* The quizzing mechanic (owner 2026-09-27): segmented — exactly one
-				    of Multiple choice / Free recall is active; the choice swaps which
-				    quizzing tool BOTH agents carry (prober checks + teach checks).
-				    Persisted as agent.tools.explain; absent = Multiple choice. */}
+				    of Multiple choice / Free recall leads. The course check carries
+				    only that tool; lessons lead with it and mix in the other for
+				    variety (10 Nov). Persisted as agent.tools.explain; absent = Multiple choice. */}
 				{(() => {
 					const free = agent?.tools?.explain === true;
 					return (
 						<SettingsRow
 							label="Quizzing"
-							hint="How both tutors check your understanding"
+							hint="Your main way of answering; lessons mix in other kinds now and then"
 							testid="quiz-mechanics-row"
 						>
 							<div
 								role="radiogroup"
-								aria-label="Quizzing mechanics"
+								aria-label="How you are quizzed"
 								className="flex rounded-lg border border-border/60 bg-muted/30 p-0.5"
 								>
 								{(["choice", "free"] as const).map((m) => {
@@ -835,10 +895,10 @@ export function AgentSection({
 						</SettingsRow>
 					);
 				})()}
-				{TOGGLE_TOOLS.map((id) => (
+				{advancedModels && TOGGLE_TOOLS.map((id) => (
 					<SettingsRow
 						key={id}
-						label={`Tool · ${id}`}
+						label={TOOL_WORDS[id]}
 						testid={`tool-row-${id}`}
 					>
 						<Toggle
@@ -876,7 +936,7 @@ export function AgentSection({
 									onChange={(event) => { setFolderInput(event.target.value); setFolderError(null); }}
 									onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addFolder(); } }}
 									className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2 py-1 font-ui text-xs" />
-								<button type="button" data-testid="file-access-add-button" disabled={!folderInput.trim()} onClick={addFolder} className="rounded-sm border border-border px-2 text-xs disabled:opacity-40">Add folder</button>
+								<button type="button" data-testid="file-access-add-button" disabled={!folderInput.trim()} title={folderInput.trim() ? undefined : "Type a folder path first"} onClick={addFolder} className="rounded-sm border border-border px-2 text-xs disabled:opacity-40">Add folder</button>
 							</div>
 							{folderError && <p role="alert" data-testid="file-access-input-error" className="pl-3 text-xs text-red-500">{folderError}</p>}
 							{folders.map((folder) => (
@@ -911,6 +971,7 @@ export function AgentSection({
 									onClick={() => setOpenMenu(open ? null : { target: "search", kind: "engine" })}
 									widthClass="min-w-20"
 									disabled={!anyKey}
+									disabledReason="Add a search key first"
 								/>
 								{open && (
 									<MenuShell
@@ -937,17 +998,17 @@ export function AgentSection({
 				})()}
 			</SettingsGroup>
 
-			<SettingsGroup label="Context" testid="group-context">
+			<SettingsGroup label="Long conversations" testid="group-context">
 				<SettingsRow
-					label="Compaction threshold"
-					hint={`${resolvedCompaction.thresholdTokens} tok`}
+					label="Summarise older messages after"
+					hint={`About ${Math.round(resolvedCompaction.thresholdTokens * 0.75).toLocaleString()} words of conversation`}
 					testid="compaction-row-threshold"
 				>
 					<CommitInput
 						type="number"
 						value={String(compaction?.thresholdTokens ?? "")}
 						placeholder={String(resolvedCompaction.thresholdTokens)}
-						ariaLabel="compaction threshold"
+						ariaLabel="summarise older messages after"
 						testid="input-compaction-threshold"
 						onCommit={(v) => {
 							// Empty = factory default (the budget row's discipline):
@@ -972,14 +1033,14 @@ export function AgentSection({
 
 			<SettingsGroup label="System prompts" testid="group-prompts">
 				{prompts === null ? (
-					<p className="text-xs text-muted-foreground/70">Loading prompt segments…</p>
+					<p className="text-xs text-muted-foreground">Loading prompt segments…</p>
 				) : (
 					<div className="flex flex-col gap-4">
 						{/* Teacher, Prober, Practice, Shared — shared chunks once,
 						    each agent's own section in prompt-assembly order. */}
 						{sectionedSegments(prompts).map((section) => (
 							<div key={section.id} data-testid={`prompt-section-${section.id}`}>
-								<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">
+								<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground">
 									{section.label}
 								</p>
 								<div className="flex flex-col gap-2">

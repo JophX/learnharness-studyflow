@@ -161,15 +161,17 @@ describe("the override store", () => {
 });
 
 describe("the source-derived segment list", () => {
-	it("mirrors composeInstructions' discovery: base first, numeric fragments sorted, per agent", () => {
+	it("mirrors composeInstructions' discovery: the learner page, then the base, numeric fragments sorted, per agent", () => {
 		const prober = effectivePromptSegments("prober", {});
 		const teacher = effectivePromptSegments("teacher", {});
-		// The shared base composes both prompts, SAME path.
-		assert.equal(prober[0]?.path, "system-prompt.md");
-		assert.equal(teacher[0]?.path, "system-prompt.md");
-		assert.equal(prober[0].shared, true);
-		assert.equal(teacher[0].shared, true);
-		assert.equal(prober[0].sourceText.length > 0, true, "base prompt text loads");
+		// The learner's own page leads both prompts, then the shared base, SAME paths (10 Nov restructure).
+		assert.equal(prober[0]?.path, "shared/00-learner.md");
+		assert.equal(teacher[0]?.path, "shared/00-learner.md");
+		assert.equal(prober[1]?.path, "system-prompt.md");
+		assert.equal(teacher[1]?.path, "system-prompt.md");
+		assert.equal(prober[1]!.shared, true);
+		assert.equal(teacher[1]!.shared, true);
+		assert.equal(prober[1]!.sourceText.length > 0, true, "base prompt text loads");
 		// Fragments track the REAL source tree (numeric order, right agent dir),
 		// the agent's OWN fragments between the base and the shared/ appendix —
 		// the exact order composeInstructions loads them in (reorder, 2026-09-27:
@@ -177,11 +179,21 @@ describe("the source-derived segment list", () => {
 		assert.deepEqual(
 			prober.map((s) => s.path),
 			[
+				"shared/00-learner.md",
 				"system-prompt.md",
+				// The upstream probe doctrine, restored 12 Nov (the review notes row 1).
 				"prober/10-probe-doctrine.md",
 				"shared/10-voice.md",
+				"shared/11-teaching-core.md",
+				"shared/12-for-the-ear.md",
+				// One principle, five moves (docs/design/opening-policy.md, 12 Nov): every agent but practice.
+				"shared/13-opening.md",
+				"shared/14-claims.md",
 				"shared/15-accuracy.md",
 				"shared/16-mental-model.md",
+				"shared/17-the-app.md",
+				"shared/18-connections.md",
+				"shared/19-folders.md",
 				"shared/20-question-tools.md",
 				"shared/25-confidence.md",
 				"shared/30-learner-files.md",
@@ -189,7 +201,10 @@ describe("the source-derived segment list", () => {
 			],
 		);
 		assert.equal(teacher.some((s) => s.path === "teacher/05-method.md"), true);
-		assert.equal(teacher.some((s) => s.path === "teacher/10-planning.md"), true);
+		assert.equal(teacher.some((s) => s.path === "teacher/08-each-turn.md"), true);
+		// The planning doctrine is conditional: composed by the teacher agent only when no lesson plan is in its context.
+		assert.equal(teacher.some((s) => s.path === "teacher/10-planning.md"), false);
+		assert.ok(allSegmentPaths().includes("teacher/10-planning.md"), "it stays an override key");
 		assert.equal(teacher.some((s) => s.path === "teacher/60-probing-in-brief.md"), false);
 		assert.equal(
 			teacher.every(
@@ -227,11 +242,11 @@ describe("the source-derived segment list", () => {
 		assert.equal(base.overrideText, null);
 		assert.equal(base.enabled, false);
 		// a switch for a segment with NO override file never enables it
-		const weird = effectivePromptSegments("teacher", { "teacher/10-planning.md": true });
-		const planning = weird.find((s) => s.path === "teacher/10-planning.md");
-		assert.ok(planning);
-		assert.equal(planning.enabled, false);
-		assert.equal(planning.overrideText, null);
+		const weird = effectivePromptSegments("teacher", { "teacher/05-method.md": true });
+		const method = weird.find((s) => s.path === "teacher/05-method.md");
+		assert.ok(method);
+		assert.equal(method.enabled, false);
+		assert.equal(method.overrideText, null);
 	});
 
 	it("adapts to source changes by construction: the list is computed, not stored", () => {
@@ -250,22 +265,24 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 	const { composeInstructions, createTeacherAgent } = teacherAgent;
 
 	it("switches-less composition is byte-identical to the pre-refactor loader", () => {
-		// The plain loader, rebuilt inline: base + the agent's own
-		// fragments + the shared/ appendix (the 2026-09-27 reorder),
-		// trimmed, empties dropped, joined with the separator.
+		// The plain loader, rebuilt inline: the lead shared fragments (00-09: the learner page) + base + the agent's own
+		// fragments + the other shared/ fragments (the 2026-09-27 reorder), trimmed, empties dropped, joined with the separator.
 		const oldLoader = (kind: "prober" | "teacher") => {
-			const fragmentsOf = (dir: string) =>
+			const conditional = new Set(["20-course-probe.md", "15-runbook.md", "10-planning.md"]); // composed per lesson (M09) or only without a plan, not every turn
+			const fragmentsOf = (dir: string, pick: (f: string) => boolean = () => true) =>
 				fs
 					.readdirSync(dir)
-					.filter((f) => /^\d+-[\w.-]+\.md$/.test(f))
+					.filter((f) => /^\d+-[\w.-]+\.md$/.test(f) && !conditional.has(f) && pick(f))
 					.sort()
-					.map((f) => fs.readFileSync(path.join(dir, f), "utf-8").trim())
+					.map((f) => fs.readFileSync(path.join(dir, f), "utf-8").replace(/\r\n/g, "\n").trim())
 					.filter(Boolean);
-			const base = fs.readFileSync("src/agent/system-prompt.md", "utf-8").trim();
+			const base = fs.readFileSync("src/agent/system-prompt.md", "utf-8").replace(/\r\n/g, "\n").trim();
+			const lead = (f: string) => /^0\d-/.test(f);
 			return [
+				...fragmentsOf("src/agent/prompts/shared", lead),
 				base,
 				...fragmentsOf(`src/agent/prompts/${kind}`),
-				...fragmentsOf("src/agent/prompts/shared"),
+				...fragmentsOf("src/agent/prompts/shared", (f) => !lead(f)),
 			].join("\n\n---\n\n");
 		};
 		assert.equal(composeInstructions("teacher"), oldLoader("teacher"));
@@ -277,13 +294,13 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 		try {
 			const on = composeInstructions("teacher", { "teacher/20-teaching.md": true });
 			assert.ok(on.includes("CUSTOM TEACHING LOOP"), "override composes when switch on");
-			assert.ok(!on.includes("# Teach — one step at a time"), "source text is replaced");
+			assert.ok(!on.includes("# Teach: a lesson, one section at a time"), "source text is replaced");
 			// switch off → source default (the file stays on disk)
 			const off = composeInstructions("teacher", {});
-			assert.ok(off.includes("# Teach — one step at a time"), "source composes when switch off");
+			assert.ok(off.includes("# Teach: a lesson, one section at a time"), "source composes when switch off");
 			// switch on for a segment with NO file → source (enabled needs both)
-			const noFile = composeInstructions("teacher", { "teacher/10-planning.md": true });
-			assert.ok(noFile.includes("# Planning"), "file absent → source default");
+			const noFile = composeInstructions("teacher", { "teacher/05-method.md": true });
+			assert.ok(noFile.includes("# The method: two principles"), "file absent → source default");
 		} finally {
 			promptOverrides.deleteOverride("teacher/20-teaching.md");
 		}
@@ -419,8 +436,8 @@ describe("Practice settings API and effective prompt loading", () => {
 			assert.deepEqual(view[kind], effectivePromptSegments(kind, readSettingsRecord()?.agent?.prompts ?? {}));
 		}
 		assert.deepEqual(view.practice.map((s: { path: string }) => s.path), [
-			"practice/00-base.md", "practice/10-doctrine.md",
-			"shared/10-voice.md", "shared/15-accuracy.md", "shared/16-mental-model.md", "shared/40-formatting.md",
+			"shared/00-learner.md", "practice/00-base.md", "practice/10-doctrine.md",
+			"shared/10-voice.md", "shared/11-teaching-core.md", "shared/12-for-the-ear.md", "shared/15-accuracy.md", "shared/16-mental-model.md", "shared/17-the-app.md", "shared/40-formatting.md",
 		]);
 		assert.ok(!view.practice.some((s: { path: string }) => s.path === "system-prompt.md"));
 	});

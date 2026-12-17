@@ -162,7 +162,7 @@ function isAuthorized(header: string | undefined, expected: Buffer): boolean {
 function createHttpServer(transport: StreamableHTTPServerTransport, authorization: string): http.Server {
 	const expected = Buffer.from(authorization);
 
-	return http.createServer((req, res) => {
+	const server = http.createServer((req, res) => {
 		if (!isAuthorized(req.headers.authorization, expected)) {
 			res.writeHead(401).end();
 			return;
@@ -175,6 +175,12 @@ function createHttpServer(transport: StreamableHTTPServerTransport, authorizatio
 			res.end();
 		});
 	});
+	// F-F-05: Node closes an idle keep-alive socket after 5 s, while the CLI (which reuses its connection) may send the next
+	// tool call on it just then, and gets ECONNRESET ("The socket connection was closed unexpectedly"). A live CLI process
+	// idles between turns for as long as the learner reads, so the bridge never closes idle sockets itself; closing the
+	// bridge closes them all (closeAllConnections).
+	server.keepAliveTimeout = 0;
+	return server;
 }
 
 function listen(server: http.Server): Promise<AddressInfo> {

@@ -34,8 +34,10 @@
 
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMarkerMessage, LhMessage } from "./native-messages.ts";
+import { repeatsAny, withoutAskRepeatedBy } from "./said-before.ts";
 import { modelSolutionForConclude, PRACTICE_CONCLUDE_TOOL, problemInputForConclude, SEND_TO_USER_TOOL, sendToUserText } from "./native-messages.ts";
 import { activeCompactionOf, type CompactionDetails } from "./compaction.ts";
+import { topDownCharts } from "./chart-direction.ts";
 import { QUESTION_TOOLS } from "./pending.ts";
 import type { SubagentArtifactData, SubagentResultMeta } from "./contracts/jobs.ts";
 import type { PlanBlockData } from "./contracts/chat.ts";
@@ -164,8 +166,22 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 	// user (full history is never hidden); only the MODEL's context jumps.
 	const compaction = activeCompactionOf(messages);
 
+	// A turn that already delivered its prose through send_to_user ends with the model's own closing remark ("I've given
+	// you the short version... say go"): narration about the turn, not teaching. It renders as reasoning, never as text.
+	let delivered = false;
+	// No turn posts the same words twice: a retry after a rejected question often re-sends the text the model had already
+	// written (as plain text, then again through send_to_user), and an opening already delivered is often written again in
+	// other words beside the next card (core/said-before.ts). The record keeps both; the learner sees, and hears, one.
+	let shown: string[] = [];
+	let turnTexts: LhViewPart[] = []; // this turn's visible texts: a question card trims the ask they end with
+	const seen = (text: string, growing = false) => { if (!text.trim()) return false; if (repeatsAny(text, shown, growing)) return true; shown.push(text); return false; };
 	for (const m of messages) {
 		const role = (m as { role?: string }).role;
+		if (role === "user" || (role === "toolResult" && (QUESTION_TOOLS as readonly string[]).includes((m as ToolResultMessage).toolName))) { delivered = false; if (role === "user" || !(m as ToolResultMessage).isError) { shown = []; turnTexts = []; } } // a rejected question is no answer: the turn goes on, shown text stays shown
+		// 8 Nov 2026: a delivered result (a research brief, any job's marker) is new input the reply answers, like a learner
+		// message: the reply to it is never the previous turn's closing remark. Without this the answer after a lookup rendered
+		// as hidden reasoning and the learner saw nothing. Presentation markers (plan blocks, compaction) are not input.
+		else if (role === "custom" && !["plan-block", "compaction"].includes((m as { customType?: string }).customType ?? "")) delivered = false;
 
 		if (compaction && m.id === compaction.details.firstKeptMessageId) {
 			out.push({
@@ -222,9 +238,16 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 			// back to a spinner mid-transcript; live cards belong at the
 			// bottom, and this gate is what puts them there by construction).
 			const streamingMessage = live?.streamingIds.has(m.id) === true;
+			const closing = delivered && !assistant.content.some((b) => b.type === "toolCall");
+			// A refused or held send_to_user delivered nothing: the plain-text reply that follows it is the reply, not a closing remark.
+			if (assistant.content.some((b) => b.type === "toolCall" && b.name === SEND_TO_USER_TOOL && !outputErrors.has(b.id))) delivered = true;
+			// Plain final text the delivery guards held (teacher-agent.ts finishTurn) is a draft the learner never gets: hidden like reasoning.
+			const heldPlain = (assistant as { heldPlain?: boolean }).heldPlain === true;
 			for (const [contentIndex, block] of assistant.content.entries()) {
-				if (block.type === "text") {
-					rest.push({ type: "text", id: `${m.id}-t${textN++}`, text: block.text, state: "done" });
+				if (block.type === "text" && (closing || heldPlain)) {
+					reasoning.push({ type: "reasoning", id: `${m.id}-r${reasoningN++}`, text: block.text, state: "done" });
+				} else if (block.type === "text") {
+					if (!seen(block.text, streamingMessage)) { const t = { type: "text" as const, id: `${m.id}-t${textN++}`, text: topDownCharts(block.text), state: "done" as const }; turnTexts.push(t); rest.push(t); }
 				} else if (block.type === "thinking") {
 					reasoning.push({ type: "reasoning", id: `${m.id}-r${reasoningN++}`, text: block.thinking, state: "done" });
 				} else if (block.type === "toolCall") {
@@ -232,6 +255,9 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 					if ((QUESTION_TOOLS as readonly string[]).includes(block.name)) {
 						part.sourceMessageId = m.id;
 						part.sourceContentIndex = contentIndex;
+						const ask = block.arguments as { question?: unknown; details?: unknown } | undefined;
+						const card = [ask?.question, ask?.details].filter((v): v is string => typeof v === "string").join(" ");
+						if (card) for (const t of turnTexts) t.text = withoutAskRepeatedBy(String(t.text), card); // the card is the answerable ask
 					}
 					if (block.name === SEND_TO_USER_TOOL) {
 						// Failed/aborted generations never execute their calls;
@@ -243,8 +269,10 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 							rest.push(part);
 						} else {
 							const text = sendToUserText(block);
-							if (text !== undefined) {
-								rest.push({ type: "text", id: `${m.id}-t${textN++}`, text, state: "done" });
+							if (text !== undefined && !seen(text, streamingMessage)) {
+								const t = { type: "text" as const, id: `${m.id}-t${textN++}`, text: topDownCharts(text), state: "done" as const };
+								turnTexts.push(t);
+								rest.push(t);
 							}
 						}
 						// No live tool card or acknowledgement: this channel is
@@ -452,6 +480,9 @@ function projectMarker(marker: LhMarkerMessage, out: LhViewMessage[]): void {
 			});
 			return;
 		}
+		case "reply-nudge":
+			// Model-facing only (teacher-agent.ts): the learner never sees the note, only the reply it brings.
+			return;
 		case "problem-dismissed":
 			// UI-only (the ask-style dismissal): the synthesized conclude
 			// pair — which rides the NEXT input — carries the record's face.

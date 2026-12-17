@@ -90,6 +90,8 @@ npm run lint           # ESLint, including import restrictions
 npm run build          # Next production build
 ```
 
+Workers do not run tsc/build locally (memory). After committing, type-check remotely with `node scripts/remote-tsc.mjs` (checks `git archive HEAD` on the build host; `--with-tests` includes tests/; prints `file(line,col): error TSxxxx` lines, exit 1 on errors).
+
 The suite requires no paid models or real sign-in. Some tests use temporary files, native processes, or local fake endpoints: deterministic does not mean every test is pure or cannot bind a loopback port. Inspect focused-suite setup before running beside a live app.
 
 [Golden fixtures](../tests/fixtures/golden-data/README.md) exercise saved records through production paths. Keep compatibility expectations with intentional format changes; do not hand-edit fixture content to make tests pass. [Standalone skill-reader tests](../tests/skills/README.md) run separately with Python and no app runtime.
@@ -103,3 +105,15 @@ Additional runtime gates have prerequisites:
 | Other `scripts/smoke-*.mjs` | Standalone/native renderers, image workers, demo helper, compression, file paths, opening. Read each script and the [release guide](desktop-release.md) before running. |
 
 Run checks proportionate to the change. Offline gates prove exercised contracts, not live entitlements or model-authored lesson quality.
+
+## History replay and the prompt cache (analysis, no code change)
+
+Each turn spawns a fresh CLI; `toClaudeInput` sends the whole history as one user message (`src/agent/claude-code/transcript.ts`). The system prompt and tools are cache-stable (83c7dd8), but the history is not served from the cache. The CLI exposes no flag to place cache breakpoints (`claude --help` 2.1.319), and as far as we can tell it marks only the end of the last message. A cache hit needs a breakpoint written at the same boundary by an earlier request. The previous turn's last written boundary is after its session-context block, and that block changes each turn. So, with this CLI, splitting the replay into stable older blocks (option c) gives identical leading bytes but nothing to hit. We have not verified the CLI's breakpoint placement against a real call.
+
+- (a) stream-json prior messages: the input format accepts user messages only, so history cannot go in as separate assistant turns.
+- (b) `--resume` / `--session-id`: this does get the cache (the prior call's end is the prefix), but it needs `--no-session-persistence` off and a per-chat CLI session file. That file is the CLI's own record, so it diverges from the app's projection (compaction summaries, hidden probe_done pairs, start_studying rebinds, edits and regenerations). Risky; revisit with a real-CLI measurement.
+
+Estimate if (b) were done: about 12-15k tokens per turn move from cache write (1.25x) to cache read (0.1x), roughly 90% off the history input cost.
+
+Update (7 Nov): option (b) is built as the SAFE variant, opt-in with `LH_CLI_SESSION_RESUME=1` (default OFF until a real-CLI measurement). `src/agent/claude-code/session-resume.ts`: each real chat keeps a CLI session id plus a fingerprint (count and hash of `conversationForReuse`, the stable system prompt, tools, model and effort) in `<data>/cli-sessions/<chatId>/<config slot>/state.json` (one slot per prompt/tools/model configuration, at most 3 per chat, so background calls under the chat id cannot reset the chat session); that folder is also the CLI cwd, so `--resume` finds its session. A turn resumes only if the app history is exactly the fingerprinted history plus appended user messages; compaction, rebind, edit, regenerate, delete, config change, an unfinished previous turn, or any resume failure before output starts a fresh session with today's full replay and re-fingerprints (the old CLI record is deleted). The fingerprint is written only after the CLI exits cleanly with a final answer. Volatile session context rides last in the new user message and is sent only when it changed (it says it replaces earlier ones); after 6 such blocks a fresh replay resets the pile. A turn that ends on a held tool call (ask_user_question) is committed when the call is admitted; on resume the CLI itself closes the dangling call as interrupted, and the learner's answer follows as labelled text (measured on the real CLI 2.1.319, Haiku low: a native tool_result block is NOT matched to the call, the model re-asks; text works, cache_read 1220 of the prior history, cache_write 190 for the new part). Deleting a chat removes the folder and the CLI record (found by uuid under the CLI config dir `projects/`).
+

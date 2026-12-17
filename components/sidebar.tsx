@@ -1,12 +1,14 @@
 "use client";
 
+import { courseCodeRules, nameCourseCodes, type CodeRule } from "@/src/core/course-name";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteSessionDialog } from "@/components/delete-session-dialog";
+import { NewCourseDialog } from "@/components/new-course-dialog";
 import type { ChatDeleteMode } from "@/src/core";
-import { DumbbellIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, DumbbellIcon, NetworkIcon, UserIcon, FolderIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -16,12 +18,18 @@ import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings
 import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SkeletonRows } from "@/components/ui/states";
 import { cn } from "@/lib/utils";
+import { shownCourseName } from "@/src/core/course-name";
 import { fuzzyScore } from "@/src/core";
 import { useServerEvent, useServerResync } from "@/components/server-events";
-import type { ChatListItem } from "@/src/core";
+import type { ChatListItem, FolderSummary } from "@/src/core";
+import { daysUntil } from "@/src/core";
+import { folderRole, groupFolders } from "@/src/core/folder-role";
+import { SavedMark } from "@/components/saved-view";
 import { kbdEventForAction } from "@/src/core";
 import { notifySettingsSaved } from "@/components/settings-signal";
+import { failAction } from "@/components/action-notice";
 
 /**
  * Toggleable sidebar — NOT a modal drawer: no backdrop, no focus theft. It
@@ -51,6 +59,8 @@ const STORAGE_KEY = "lh:sidebar-open";
 import type { ChatGPTControlBridge, NativeSubscriptionControlBridge } from "@/src/core";
 import type { UpdateState } from "@/components/settings/update-settings.tsx";
 import { FilePathDropZone } from "@/components/file-path-drop-zone";
+import { dedupedFetch } from "@/lib/dedupe-fetch";
+import { StudyTimerDock, StudyTimerProvider, useStudyTimer } from "@/components/study-timer";
 const SIDEBAR_AUTOCLOSE = 928;
 
 // Module scope, guarded for SSR (the server has no navigator).
@@ -86,8 +96,15 @@ declare global {
 	}
 }
 
-const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({
+/** Set on <html> before first paint by SIDEBAR_BOOT_SCRIPT (app/layout.tsx): phone width or a stored "collapsed" choice. */
+export const SIDEBAR_BOOT_SCRIPT = `try{if(innerWidth<768||localStorage.getItem("${STORAGE_KEY}")==="0")document.documentElement.dataset.sidebar="closed"}catch(e){}`;
+/** The sidebar's width. Before the client has read the stored choice (server HTML, first paint) CSS decides: open (w-72) unless the boot script marked <html> closed. */
+export function asideWidthClass(ready: boolean, open: boolean): string {
+	return ready ? (open ? "w-72" : "w-0") : "w-72 in-[html[data-sidebar=closed]]:w-0";
+}
+const SidebarContext = createContext<{ open: boolean; ready: boolean; toggle: () => void }>({
 	open: false,
+	ready: false,
 	toggle: () => {},
 });
 
@@ -131,8 +148,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		void window.lh?.getZoom?.().then(setZoomVar);
 
 		const stored = localStorage.getItem(STORAGE_KEY);
-		// Default: open (first run introduces the sidebar).
-		setOpen(stored === null ? true : stored === "1");
+		// Default: open (first run introduces the sidebar), except on a phone-width
+		// screen, where the open sidebar would leave the page about 100 px.
+		setOpen(window.innerWidth < 768 ? false : stored === null || stored === "1");
 		setMounted(true);
 		return () => off?.();
 	}, []);
@@ -148,6 +166,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
 	}, []);
+
+	// On a phone the sidebar is a drawer over the page: it closes after you pick somewhere to go.
+	const pathnameNow = usePathname();
+	useEffect(() => { if (window.innerWidth < 768) setOpen(false); }, [pathnameNow]);
 
 	const toggle = useCallback(() => {
 		// Opening while narrow (auto-closed, or the user's own closed-at-
@@ -181,9 +203,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, toggle }}>
+		<SidebarContext.Provider value={{ open: open && !narrow, ready: mounted, toggle }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
 			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
+			{open && !narrow && <button type="button" aria-label="Close sidebar" tabIndex={-1} onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-black/50 md:hidden" />}
 		</SidebarContext.Provider>
 	);
 }
@@ -201,12 +224,14 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
  *  The icon fades with the slot and is clipped by it as it collapses —
  *  no popping in either direction. */
 export function SidebarToggle() {
-	const { open, toggle } = useSidebar();
+	const { open, ready, toggle } = useSidebar();
+	// A session running while the sidebar (its home) is closed still shows: a pulsing dot on the toggle.
+	const running = useStudyTimer().state?.since != null;
 	return (
 		<span
 			className={cn(
 				"sidebar-motion lh-no-drag relative flex h-9 shrink-0 overflow-hidden duration-200",
-				open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle",
+				ready ? (open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle") : "w-0 -mr-3 in-[html[data-sidebar=closed]]:w-9 in-[html[data-sidebar=closed]]:mr-0",
 			)}
 		>
 			<Hint label="Open sidebar" action="toggle-sidebar">
@@ -223,6 +248,7 @@ export function SidebarToggle() {
 				    must not grow when the sidebar is closed (it did: size-5 here).
 				    The small look is the standard, both directions. */}
 				<PanelLeftOpenIcon className="size-4" />
+				{running && !open && <span className="absolute right-1.5 top-1.5 size-2 animate-pulse rounded-full bg-emerald-500" data-testid="sidebar-timer-dot" />}
 			</Button>
 			</Hint>
 		</span>
@@ -237,7 +263,7 @@ export function SidebarToggle() {
  * phases only advance (all sessions end in Teaching — phase-as-signal was
  * decoration, now retired app-wide), and question-pending is the dominant
  * RESTING state of real sessions — a resting state has no scan value, so
- * the meta line's "Waiting for input" text carries it. Idle is the
+ * the meta line's last-activity time carries it. Idle is the
  * absence of a signal, by design.
  */
 function SessionStatus({ busy }: { busy: boolean }) {
@@ -273,12 +299,8 @@ export function timeAgo(iso: string, now = new Date()): string {
  *  still rides the API payload, so this is a one-line flip back if it's
  *  ever wanted. */
 function sessionMeta(chat: ChatListItem): string {
-	if (chat.compacting) return `Compacting context · ${timeAgo(chat.updatedAt)}`;
-	if (chat.pendingQuestion) return `Waiting for input · ${timeAgo(chat.updatedAt)}`;
-	if ((chat.kind ?? "teach") === "practice" && chat.pendingProblem) {
-		return `Problem waiting · ${timeAgo(chat.updatedAt)}`;
-	}
-	if (chat.busy) return "Working…";
+	// Only how long ago, or "Working…" while the teacher is writing. Internal states (waiting, compacting) are not the learner's business.
+	if (chat.busy || chat.compacting) return "Working…";
 	return timeAgo(chat.updatedAt);
 }
 
@@ -293,8 +315,11 @@ export function SessionRow({
 	onOpen,
 	kbdSelected = false,
 	onContextMenu,
+	codeRules,
 }: {
 	chat: ChatListItem;
+	/** Course codes and the names they stand for: a code in the title is shown as the name (display only). */
+	codeRules?: readonly CodeRule[];
 	active: boolean;
 	onOpen: () => void;
 	/** Keyboard-cycle highlight (shortcut wave A: Alt+↑/↓ + Alt+Enter) —
@@ -309,6 +334,7 @@ export function SessionRow({
 			onClick={onOpen}
 			onContextMenu={onContextMenu}
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
+			data-session-id={chat.id}
 			className={cn(
 				"relative mb-0.5 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-accent",
 				active && "bg-accent",
@@ -322,14 +348,14 @@ export function SessionRow({
 				    the meta line below stays JetBrains Mono (machine data). One
 				    rule, finally applied to the picker too (owner, typography
 				    round): mono = chrome, Source Sans = human words. */}
-				<span className="block truncate font-prose text-(length:--lh-prose-size)">{chat.title}</span>
-				<span className="block text-xs text-muted-foreground">{sessionMeta(chat)}</span>
+				<span className="block truncate font-prose text-(length:--lh-prose-size)">{nameCourseCodes(chat.title.replace(/^(Concept|Path|Practice|Catch-up):\s*/, ""), codeRules ?? [])}</span>
+				<span suppressHydrationWarning className="block truncate text-xs text-muted-foreground">{sessionMeta(chat)}{chat.recap && !chat.busy && !chat.compacting ? <span data-testid="session-recap"> · {chat.recap}</span> : null}</span>
 			</span>
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
 			    the teaching rows and reads cleaner. */}
 			{(chat.kind ?? "teach") === "practice" && (
-				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Practice session" />
+				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="Practice session" />
 			)}
 		</button>
 	);
@@ -379,31 +405,67 @@ export function RenameRow({ chat, onCommit, onCancel }: { chat: ChatListItem; on
 					data-testid="session-rename-input"
 					className="lh-input w-full min-w-0 truncate border-0 border-b border-border bg-transparent px-0 text-foreground outline-none"
 				/>
-				<span className="block truncate text-xs text-muted-foreground">{sessionMeta(chat)}</span>
+				<span suppressHydrationWarning className="block truncate text-xs text-muted-foreground">{sessionMeta(chat)}</span>
 			</span>
 		</div>
 	);
 }
 
-/** The three-way kind filter (practice sessions, owner 2026-10-04):
- *  Teaching / All / Practice — a client-side filter over the same
- *  snapshot, persisted in localStorage, defaulting to All. */
-export type SessionKindFilter = "teach" | "all" | "practice";
-const KIND_FILTER_KEY = "lh:session-kind-filter";
+/** A folder in the tree: the arrow folds it, the name opens its page. */
+function FolderRow({ folder, open, active, onToggle, onOpen }: {
+	folder: FolderSummary;
+	open: boolean;
+	active: boolean;
+	onToggle: () => void;
+	onOpen: () => void;
+}) {
+	const days = folder.examDate ? daysUntil(folder.examDate) : undefined;
+	return (
+		<div className={cn("mb-0.5 flex items-center rounded-lg text-[#bcc3bb] transition-colors hover:bg-accent hover:text-foreground", active && "bg-accent text-foreground")} data-testid="folder-row">
+			<button type="button" onClick={onToggle} aria-expanded={open} aria-label={`${open ? "Fold" : "Unfold"} ${shownCourseName(folder)}`} className="flex size-8 shrink-0 items-center justify-center text-muted-foreground">
+				<ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+			</button>
+			<button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pr-3 text-left">
+				<span className="min-w-0 flex-1 truncate font-prose text-[14.5px]" title={shownCourseName(folder)}>{shownCourseName(folder)}</span>
+				{days !== undefined && days >= 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground" title={days === 0 ? "The exam is today" : `${days} ${days === 1 ? "day" : "days"} to the exam`} data-testid="folder-row-days">{days === 0 ? "today" : `${days} d`}</span>}
+			</button>
+		</div>
+	);
+}
 
-function SessionsSidebar() {
-	const { open, toggle } = useSidebar();
-	const [chats, setChats] = useState<ChatListItem[] | null>(null);
-	const [query, setQuery] = useState("");
-	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
+const FOLDERS_OPEN_KEY = "lh:folders-open";
+/** One row language for every entry in the sidebar: the prose sans at reading weight, a 16px icon, a soft hover. */
+const NAV_ROW = "flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 font-prose text-[14.5px] text-[#bcc3bb] transition-colors hover:bg-accent hover:text-foreground max-md:min-h-10";
+const NAV_ON = "bg-accent text-foreground";
+
+
+function SessionsSidebar({ initial }: { initial?: { chats: ChatListItem[]; folders: FolderSummary[] } | undefined }) {
+	const { open, ready, toggle } = useSidebar();
+	const [chats, setChats] = useState<ChatListItem[] | null>(initial?.chats ?? null);
+	const [folders, setFolders] = useState<FolderSummary[]>(initial?.folders ?? []);
+	const codeRules = useMemo(() => courseCodeRules(folders), [folders]);
+	const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(new Set());
+	const [newCourseOpen, setNewCourseOpen] = useState(false);
 	useEffect(() => {
-		const stored = window.localStorage.getItem(KIND_FILTER_KEY);
-		if (stored === "teach" || stored === "all" || stored === "practice") setKindFilter(stored);
+		try {
+			setOpenFolders(new Set(JSON.parse(window.localStorage.getItem(FOLDERS_OPEN_KEY) ?? "[]") as string[]));
+		} catch {
+			// unreadable preference: everything starts folded
+		}
 	}, []);
-	const setFilter = useCallback((f: SessionKindFilter) => {
-		setKindFilter(f);
-		window.localStorage.setItem(KIND_FILTER_KEY, f);
+	const toggleFolder = useCallback((slug: string) => {
+		setOpenFolders((prev) => {
+			const next = new Set(prev);
+			if (!next.delete(slug)) next.add(slug);
+			try {
+				window.localStorage.setItem(FOLDERS_OPEN_KEY, JSON.stringify([...next]));
+			} catch {
+				// the fold state just does not persist
+			}
+			return next;
+		});
 	}, []);
+	const [query, setQuery] = useState("");
 	const pathname = usePathname();
 	const router = useRouter();
 	const { open: openSettings } = useSettingsDialog();
@@ -412,9 +474,6 @@ function SessionsSidebar() {
 	   sessionless draft view; the session is created only when the first
 	   message is sent (and that message becomes its title). Search: a
 	   client-side filter over the poll snapshot — no server round trip. */
-	const newSession = useCallback(() => {
-		router.push("/chat/new");
-	}, [router]);
 
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
 	 * fuzzyScore — prefix beats word-boundary beats scattered. Empty query
@@ -422,9 +481,6 @@ function SessionsSidebar() {
 	const shown = useMemo(() => {
 		const q = query.trim();
 		let list = chats;
-		if (list && kindFilter !== "all") {
-			list = list.filter((c) => (c.kind ?? "teach") === kindFilter);
-		}
 		if (!list) return list;
 		if (!q) return list;
 		return list
@@ -432,19 +488,23 @@ function SessionsSidebar() {
 			.filter((r): r is { c: (typeof list)[number]; score: number } => r.score !== null)
 			.sort((a, b) => b.score - a.score)
 			.map((r) => r.c);
-	}, [chats, query, kindFilter]);
+	}, [chats, query]);
 
 	const refreshInFlightRef = useRef(false);
-	const refresh = useCallback(async () => {
+	const refresh = useCallback(async (fresh = false) => {
 		// In-flight coalesce (S6): event bursts may land several refresh
 		// calls at once — one fetch serves them all; anything newer arrives
 		// with the next event's fetch.
 		if (refreshInFlightRef.current) return;
 		refreshInFlightRef.current = true;
 		try {
-			const res = await fetch("/api/chats", { cache: "no-store" });
+			const [res, foldersRes] = await Promise.all([
+				dedupedFetch("/api/chats", { cache: "no-store", shareMs: fresh ? 0 : undefined }),
+				dedupedFetch("/api/folders", { cache: "no-store", shareMs: fresh ? 0 : undefined }),
+			]);
 			const d = (await res.json()) as { chats: ChatListItem[] };
 			setChats(d.chats);
+			if (foldersRes.ok) setFolders(((await foldersRes.json()) as { folders: FolderSummary[] }).folders);
 		} catch {
 			// a transient failure keeps the last snapshot
 			setChats((prev) => prev ?? []);
@@ -484,12 +544,12 @@ function SessionsSidebar() {
 				if (chatsRef.current?.some((c) => c.id === id)) {
 					setChats((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, busy: true } : c)) : prev));
 				} else {
-					void refresh(); // the brand-new session: it isn't in the snapshot yet
+					void refresh(true); // the brand-new session: it isn't in the snapshot yet
 				}
 				return;
 			}
 			setChats((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, busy: false } : c)) : prev));
-			void refresh(); // settle: the server snapshot is now truthful — land it now
+			void refresh(true); // settle: the server snapshot is now truthful — land it now
 		};
 		window.addEventListener("lh:turn-state", onTurnState);
 		return () => window.removeEventListener("lh:turn-state", onTurnState);
@@ -511,14 +571,14 @@ function SessionsSidebar() {
 		if (eventDebounceRef.current) clearTimeout(eventDebounceRef.current);
 		eventDebounceRef.current = setTimeout(() => {
 			eventDebounceRef.current = undefined;
-			void refreshRef.current();
+			void refreshRef.current(true);
 		}, 250);
 	};
 	useServerEvent("chats-changed", scheduleEventRefresh);
 	useServerEvent("turn-started", scheduleEventRefresh);
 	useServerEvent("turn-settled", scheduleEventRefresh);
 	useServerEvent("compaction-changed", scheduleEventRefresh);
-	useServerResync(() => void refreshRef.current());
+	useServerResync(() => void refreshRef.current(true));
 	useEffect(
 		() => () => {
 			if (eventDebounceRef.current) clearTimeout(eventDebounceRef.current);
@@ -600,10 +660,11 @@ function SessionsSidebar() {
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ title: t }),
 			});
-			if (!res.ok) throw new Error(`rename failed: ${res.status}`);
+			if (!res.ok) { failAction(`Renaming the session to "${t}"`, res); return; } // the old title stays
 			window.dispatchEvent(new CustomEvent("lh:chat-renamed", { detail: { id, title: t } }));
 		} catch (err) {
-			console.error("rename failed:", err); // keep the old title
+			console.error("rename failed:", err);
+			failAction(`Renaming the session to "${t}"`);
 		}
 	}, []);
 
@@ -637,8 +698,62 @@ function SessionsSidebar() {
 	// buttons, so the index matches).
 	useEffect(() => {
 		if (kbdIndex === null) return;
-		listRef.current?.querySelectorAll("button")[kbdIndex]?.scrollIntoView({ block: "nearest" });
-	}, [kbdIndex]);
+		const id = shown?.[kbdIndex]?.id;
+		if (id) listRef.current?.querySelector(`[data-session-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+	}, [kbdIndex, shown]);
+
+	const moveToFolder = useCallback(async (id: string, folder: string | null) => {
+		setCtxChatId(null);
+		setChats((prev) => (prev ? prev.map((c) => {
+			if (c.id !== id) return c;
+			const { folder: _old, ...rest } = c;
+			return folder ? { ...rest, folder } : rest;
+		}) : prev));
+		try {
+			const res = await fetch(`/api/chats/${id}`, {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ folder }),
+			});
+			if (!res.ok) { failAction("Moving the session", res); void refresh(true); }
+		} catch (err) {
+			console.error("move failed:", err);
+			failAction("Moving the session");
+			void refresh(true);
+		}
+	}, [refresh]);
+
+	const renderRow = (c: ChatListItem) => {
+		const i = shown?.indexOf(c) ?? -1;
+		return renamingId === c.id ? (
+			<RenameRow
+				key={c.id}
+				chat={c}
+				onCommit={(next) => void commitRename(c.id, next)}
+				onCancel={() => setRenamingId(null)}
+			/>
+		) : (
+			<SessionRow
+				key={c.id}
+				chat={c}
+				codeRules={codeRules}
+				active={pathname === `/chat/${c.id}`}
+				kbdSelected={i === kbdIndex}
+				onOpen={() => {
+					setKbdIndex(null);
+					router.push(`/chat/${c.id}`);
+				}}
+				onContextMenu={(e) => openContext(e, c)}
+			/>
+		);
+	};
+	const known = new Set(folders.map((f) => f.slug));
+	/** What each folder is decides where it is listed (core/folder-role.ts). A calendar label is shown only if chats were ever filed in it. */
+	const grouped = groupFolders(folders);
+	const withChats = folders.filter((f) => folderRole(f) === "calendar" && (chats ?? []).some((c) => c.folder === f.slug));
+	grouped.own.push(...withChats);
+	const loose = (shown ?? []).filter((c) => !c.folder || !known.has(c.folder));
+	const searching = query.trim().length > 0;
 
 	useEffect(() => {
 		if (!open) return;
@@ -649,10 +764,10 @@ function SessionsSidebar() {
 
 	return (
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
-			aria-hidden={!open}
+			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50", asideWidthClass(ready, open))}
+			aria-hidden={ready ? !open : undefined}
 		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
+			<div className="flex h-full w-72 flex-col border-r bg-ledge">
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
@@ -666,11 +781,9 @@ function SessionsSidebar() {
 					    same size-9 chip geometry, same hover:bg-accent treatment. */}
 					<Hint
 						// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
-						// of the logo, carrying its real shortcut: ⌘G jumps to
-						// the graph view (keyboard-shortcuts routes it to "/",
-						// the same destination as this logo).
-						label="Home"
-						action="jump-graph"
+						// of the logo. "/" is Today; the graph is the
+						// Graph button below, and ⌘G jumps to it.
+						label="Today"
 						side="right"
 					>
 						<Link
@@ -694,35 +807,60 @@ function SessionsSidebar() {
 					</Hint>
 				</div>
 
-				{/* Two doors, STACKED (owner round 8, 2026-10-05 — was a
-				    half/half row): full-width rows read cleaner and give the
-				    labels room; teaching keeps the original draft route,
-				    practice carries its mode. */}
-				<div className="mx-3 mb-2 flex flex-col gap-1.5">
+				{/* One small nav (rule 30: no modes). Studying starts from Today,
+				    a course page, or the Today box; Review is a tool reached
+				    from there, not a place of its own. Courses and their
+				    sessions are listed below. */}
+				<div className="mx-2.5 mb-3 flex flex-col gap-0.5">
 					<button
 						type="button"
-						data-testid="new-session"
-						onClick={() => void newSession()}
-						className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						data-testid="open-today"
+						onClick={() => router.push("/today")}
+						className={cn(NAV_ROW, pathname === "/today" && NAV_ON)}
 					>
-						<PlusIcon className="size-3" />
-						Teaching
-						<span className="sr-only">create a new teaching session</span>
+						<CalendarDaysIcon className="size-4 opacity-80" />
+						Today
 					</button>
 					<button
 						type="button"
-						data-testid="new-session-practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
-						className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						data-testid="open-saved"
+						onClick={() => router.push("/saved")}
+						className={cn(NAV_ROW, pathname === "/saved" && NAV_ON)}
 					>
-						<DumbbellIcon className="size-3" />
-						Practice
-						<span className="sr-only">create a new practice session</span>
+						<CheckIcon className="size-4 opacity-80" />
+						Saved
+						<SavedMark />
+					</button>
+					<button
+						type="button"
+						data-testid="open-concepts"
+						onClick={() => router.push("/concepts")}
+						className={cn(NAV_ROW, pathname === "/concepts" && NAV_ON)}
+					>
+						<NetworkIcon className="size-4 opacity-80" />
+						Concepts
+					</button>
+					<button
+						type="button"
+						data-testid="open-search"
+						onClick={() => router.push("/search")}
+						className={cn(NAV_ROW, pathname === "/search" && NAV_ON)}
+					>
+						<SearchIcon className="size-4 opacity-80" />
+						Search
+					</button>
+					<button
+						type="button"
+						data-testid="open-profile"
+						onClick={() => router.push("/profile")}
+						className={cn(NAV_ROW, pathname === "/profile" && NAV_ON)}
+					>
+						<UserIcon className="size-4 opacity-80" />
+						Profile
 					</button>
 				</div>
 
 				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input
@@ -775,70 +913,75 @@ function SessionsSidebar() {
 							}}
 							placeholder="Search…"
 							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+							className="h-8 rounded-lg border-border bg-transparent pl-8 text-sm placeholder:text-muted-foreground"
 						/>
-						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
+						<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
 					</span>
 					</Hint>
 				</div>
 
-				{/* The three-way filter, HEADING THE LIST (owner round 8b,
-				    2026-10-05 — moved below the search): it scopes what the
-				    list shows, so it sits directly above it as a caption row;
-				    search stays the top muscle-memory target. Order: Teaching /
-				    Practice / All — the real modes first, "All" as the escape
-				    hatch on the right, mirroring the create-buttons above.
-				    Persisted client-side. */}
-				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "all"] as const).map((f) => (
-						<button
-							key={f}
-							type="button"
-							data-testid={`kind-filter-${f}`}
-							onClick={() => setFilter(f)}
-							className={cn(
-								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
-								kindFilter === f
-									? "bg-accent text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
-						</button>
-					))}
-				</div>
-
 				<div ref={listRef} className="flex-1 overflow-y-auto p-2">
 					{shown === null ? (
-						<div className="px-2 py-4 text-xs text-muted-foreground">Loading…</div>
-					) : shown.length === 0 ? (
-						<div className="px-2 py-4 text-xs text-muted-foreground">
-							{query.trim() ? "No sessions match." : "No sessions yet."}
-						</div>
+						<SkeletonRows rows={5} className="px-2 py-4" label="Loading sessions" />
+					) : searching ? (
+						shown.length === 0
+							? <div className="px-2 py-4 text-xs text-muted-foreground">No sessions match.</div>
+							: shown.map(renderRow)
+					) : shown.length === 0 && folders.length === 0 ? (
+						<div className="px-2 py-4 text-xs text-muted-foreground">No sessions yet.</div>
 					) : (
-						shown.map((c, i) =>
-							renamingId === c.id ? (
-								<RenameRow
-									key={c.id}
-									chat={c}
-									onCommit={(next) => void commitRename(c.id, next)}
-									onCancel={() => setRenamingId(null)}
-								/>
-							) : (
-								<SessionRow
-									key={c.id}
-									chat={c}
-									active={pathname === `/chat/${c.id}`}
-									kbdSelected={i === kbdIndex}
-									onOpen={() => {
-										setKbdIndex(null);
-										router.push(`/chat/${c.id}`);
-									}}
-									onContextMenu={(e) => openContext(e, c)}
-								/>
-							),
-						)
+						<>
+							{([["Courses", grouped.courses], ["Your own", [...grouped.own, ...grouped.review]]] as const).map(([label, list]) => list.length > 0 && (
+								<div key={label} className="mb-3" data-testid="folder-group">
+									<h3 className="px-2.5 pb-1 pt-1 text-xs font-medium text-muted-foreground">{label}</h3>
+									{list.map((f) => {
+										const inside = shown.filter((c) => c.folder === f.slug);
+										const open = openFolders.has(f.slug) || inside.some((c) => pathname === `/chat/${c.id}`);
+										return (
+											<div key={f.slug}>
+												<FolderRow
+													folder={f}
+													open={open}
+													active={pathname === `/folder/${f.slug}`}
+													onToggle={() => toggleFolder(f.slug)}
+													onOpen={() => router.push(`/folder/${f.slug}`)}
+												/>
+												{open && <div className="ml-3 border-l pl-1">{inside.length ? inside.map(renderRow) : <p className="px-3 py-1.5 text-xs text-muted-foreground">No chats here yet.</p>}</div>}
+											</div>
+										);
+									})}
+								</div>
+							))}
+							{loose.length > 0 && (
+								<div className="mb-3" data-testid="folder-group">
+									<h3 className="px-2.5 pb-1 pt-1 text-xs font-medium text-muted-foreground">Chats</h3>
+									{loose.map(renderRow)}
+								</div>
+							)}
+						</>
 					)}
+				</div>
+
+				<div className="mx-3 mb-2">
+					<button
+						type="button"
+						data-testid="new-session"
+						onClick={() => router.push("/chat/new")}
+						className={NAV_ROW}
+					>
+						<PlusIcon className="size-4 opacity-80" />
+						New session
+					</button>
+					<button
+						type="button"
+						data-testid="new-course"
+						onClick={() => setNewCourseOpen(true)}
+						className={NAV_ROW}
+					>
+						<PlusIcon className="size-4 opacity-80" />
+						New course
+					</button>
+					<NewCourseDialog open={newCourseOpen} onClose={() => setNewCourseOpen(false)} onCreated={(slug) => { setNewCourseOpen(false); void refresh(true); router.push(`/folder/${slug}`); }} />
 				</div>
 
 					{/* Background agents (owner, sidebar round): the section is
@@ -846,6 +989,7 @@ function SessionsSidebar() {
 					    populates and grows when processes run. The session list is
 					    flex-1, so this pins to the bottom. Sidebar closed = the
 					    learner opted out (no ambient signal, user decision). */}
+					<StudyTimerDock />
 					<ActivitySection />
 
 					{/* Settings entry (settings-app wave): same row language as
@@ -857,9 +1001,9 @@ function SessionsSidebar() {
 								type="button"
 								onClick={() => openSettings()}
 								data-testid="settings-entry"
-								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className={NAV_ROW}
 							>
-								<SettingsIcon className="size-3" />
+								<SettingsIcon className="size-4 opacity-80" />
 								Settings
 							</button>
 						</Hint>
@@ -928,6 +1072,37 @@ function SessionsSidebar() {
 						>
 							Delete…
 						</button>
+						{folders.length > 0 && (
+							<>
+								<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
+								<div className="px-2.5 py-1 text-muted-foreground">Move to</div>
+								<div className="max-h-40 overflow-y-auto">
+									{folders.map((f) => (
+										<button
+											key={f.slug}
+											type="button"
+											data-testid="ctx-move"
+											disabled={chats?.find((c) => c.id === ctxChatId)?.folder === f.slug}
+											onClick={() => void moveToFolder(ctxChatId, f.slug)}
+											className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+										>
+											<FolderIcon className="size-3 shrink-0" />
+											<span className="truncate">{shownCourseName(f)}</span>
+										</button>
+									))}
+								</div>
+								{chats?.find((c) => c.id === ctxChatId)?.folder && (
+									<button
+										type="button"
+										data-testid="ctx-unfile"
+										onClick={() => void moveToFolder(ctxChatId, null)}
+										className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+									>
+										Take out of folder
+									</button>
+								)}
+							</>
+						)}
 						<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
 						<CoverageMenuBlock chatId={ctxChatId} />
 					</MenuShell>
@@ -945,15 +1120,18 @@ function SessionsSidebar() {
 }
 
 /** The app frame: sidebar inline + content. Rendered once in the root layout. */
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, initial }: { children: React.ReactNode; initial?: { chats: ChatListItem[]; folders: FolderSummary[] } | undefined }) {
 	return (
 		<SettingsDialogProvider>
-			<SessionsSidebar />
-			<FilePathDropZone className="relative min-w-0 flex-1">{children}</FilePathDropZone>
+			<StudyTimerProvider>
+			{/* The content area (h-dvh overflow-y-auto) is the ONE scroll container (review B, B3): the document never scrolls, so the sidebar stays put. */}
+			<SessionsSidebar initial={initial} />
+			<FilePathDropZone className="relative h-dvh min-w-0 flex-1 overflow-y-auto">{children}</FilePathDropZone>
 			{/* The single document-level keydown listener (keyboard wave A) —
 			    after the content in the tree, but it's window-level so order only
 			    matters for the events it dispatches, never for DOM priority. */}
 			<KeyboardShortcuts />
+			</StudyTimerProvider>
 		</SettingsDialogProvider>
 	);
 }

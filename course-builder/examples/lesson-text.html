@@ -1,0 +1,31 @@
+<p>The casino in the Sandbox uses five plans. The best and the worst have the win rates you measured; the middle three are made up, so treat them as an illustration:</p>
+<div class="tblwrap"><table class="tbl">
+<thead><tr><th>Plan</th><th class="r"><span class="tex">\mu_k</span></th><th class="r"><span class="tex">\Delta_k</span></th><th>Source</th></tr></thead>
+<tbody>
+<tr><td>A</td><td class="r">0.63</td><td class="r">0</td><td>the best plan, measured 63 / 100</td></tr>
+<tr><td>B</td><td class="r">0.61</td><td class="r">0.02</td><td>invented</td></tr>
+<tr><td>C</td><td class="r">0.60</td><td class="r">0.03</td><td>invented</td></tr>
+<tr><td>D</td><td class="r">0.55</td><td class="r">0.08</td><td>invented</td></tr>
+<tr><td>E</td><td class="r">0.46</td><td class="r">0.17</td><td>the worst plan, measured 46 / 100</td></tr>
+</tbody></table></div>
+
+<h3>2. Two simple strategies, and why both fail</h3>
+<p><b>Always explore</b>: pick a plan uniformly at random every game. That is what <code>pick_plan</code> does today. Each game costs the average gap. The five gaps are 0, 0.02, 0.03, 0.08 and 0.17, so <span class="tex">\bar\Delta = 0.30/5 = 0.06</span>, and regret grows like <span class="tex">0.06\,T</span>: 60 lost wins per 1,000 games, forever. It never uses what it learns.</p>
+<p><b>Always exploit</b> (greedy): play every plan once, then always play the plan with the best record so far. One unlucky first game can bury the best plan: if plan A loses its first game and plan D wins its, greedy plays D from then on, and A never gets another chance to show its 63%. Regret is again linear in <span class="tex">T</span>, now with some probability of being stuck on a bad plan.</p>
+<p><b>ε-greedy</b> mixes the two: with probability <span class="tex">\varepsilon</span> play a random plan, otherwise the best so far. It cannot get stuck, but even once it knows the best plan it keeps paying for exploration: regret per game settles at <span class="tex">\varepsilon\bar\Delta</span>. With <span class="tex">\varepsilon = 0.1</span> that is <span class="tex">0.1 \times 0.06 = 0.006</span>, 6 lost wins per 1,000 games. Shrinking <span class="tex">\varepsilon_t</span> over time (about <span class="tex">c/t</span>) fixes this in theory, but the right <span class="tex">c</span> depends on the gaps you do not know.</p>
+
+<h3>3. Optimism: UCB1</h3>
+<p>The better rule is to explore <i>where you are uncertain</i>, not at random. If plan <span class="tex">k</span> has been played <span class="tex">n_k</span> times with average <span class="tex">\bar x_k</span>, Hoeffding's inequality bounds how far the truth can sit above the average:</p>
+<div class="texd">P\bigl(\mu_k \ge \bar x_k + u\bigr) \le e^{-2 n_k u^2}</div>
+<p>Pick <span class="tex">u</span> so that this probability is tiny and shrinks over time, <span class="tex">t^{-4}</span>. Solving <span class="tex">e^{-2n_k u^2} = t^{-4}</span> gives <span class="tex">u = \sqrt{2\ln t / n_k}</span>. Each plan now has an optimistic score, the highest win rate that is still plausible, and <b>UCB1</b> (Auer, Cesa-Bianchi and Fischer, 2002) plays the highest:</p>
+<div class="texd">\text{UCB1}_k = \bar x_k + \sqrt{\frac{2\ln t}{n_k}}</div>
+<p>Untried plans count as infinitely good, so each is played once first. A plan stays in play for one of two reasons: its average is high (exploitation) or it has been tried so rarely that its bonus is large (exploration). A bad plan's bonus shrinks each time it is played and grows only like <span class="tex">\sqrt{\ln t}</span> while it rests, so it is retried less and less often. UCB1 plays a bad plan about <span class="tex">8\ln T/\Delta_k^2</span> times at most, and its regret grows like <span class="tex">\ln T</span> instead of <span class="tex">T</span>.</p>
+<pre class="code py">def ucb1_pick(wins, plays, t):
+    for k, n in enumerate(plays):
+        if n == 0:
+            return k                                  # untried: play it now
+    return max(range(len(plays)),
+               key=lambda k: wins[k] / plays[k] + math.sqrt(2 * math.log(t) / plays[k]))</pre>
+
+<h3>4. Thompson sampling: let the posterior decide</h3>
+<p>The oldest bandit algorithm (William Thompson, 1933, thinking about clinical trials) is Bayesian. Keep a belief about each plan's win rate. Start from a flat prior and update with <span class="tex">w</span> wins and <span class="tex">l</span> losses, and the belief is a <b>Beta distribution</b>:</p>

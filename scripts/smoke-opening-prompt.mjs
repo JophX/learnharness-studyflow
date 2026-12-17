@@ -109,7 +109,7 @@ try {
 		// Release synthetic streams from prior cases rather than pin slots.
 		await Promise.all(held.splice(0).map(request => request.abort("aborted").catch(() => {})));
 		await page.goto(origin + route, { waitUntil: "domcontentloaded", timeout: 120000 });
-		await page.waitForSelector(route === "/" ? "[data-file-path-input]" : '[data-testid="composer"] [data-file-path-input]');
+		await page.waitForSelector(route === "/graph" ? "[data-file-path-input]" : '[data-testid="composer"] [data-file-path-input]');
 		await page.waitForFunction(() => !document.querySelector('[data-testid="setup-cta"]') && !document.querySelector('[data-testid="setup-cta-keys"]'));
 	}
 	async function fill(text) {
@@ -132,7 +132,7 @@ try {
 		return input && [...input.childNodes].map(node => node.nodeType === 1 ? node.getAttribute("data-file-path-source") ?? node.textContent : node.textContent).join("") === value;
 	}, {}, text); }
 	const long = "A full synthetic syllabus — 世界 & ? #. ".repeat(1200).trim();
-	for (const route of ["/", "/chat/new"]) {
+	for (const route of ["/graph", "/chat/new"]) {
 		for (const text of ["a short synthetic topic", long]) {
 			await open(route);
 			const count = posts.length;
@@ -152,7 +152,7 @@ try {
 	assert.equal(oldResponse.status, 431); await oldResponse.text();
 	checks.push("old long-query request returned431 (browser-shell blank appearance not asserted)");
 
-	for (const route of ["/", "/chat/new"]) {
+	for (const route of ["/graph", "/chat/new"]) {
 		await open(route);
 		await page.evaluate(() => {
 			const setItem = Storage.prototype.setItem;

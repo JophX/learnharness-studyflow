@@ -33,7 +33,7 @@ function render(
 describe("Composer", () => {
 	it("chat placeholder + send button", () => {
 		const html = render();
-		assert.match(html, /Ask, answer, or steer the lesson/, "the default — active sessions");
+		assert.match(html, /Ask a question, or answer/, "the default — active sessions");
 		assert.ok(html.includes('aria-label="Send"'), "send button present");
 	});
 
@@ -114,5 +114,12 @@ describe("enterAction", () => {
 	it("busy outranks the pause — steering and Stop keep their lanes", () => {
 		assert.equal(enterAction({ busy: true, canSend: false, nextProblem: true }), "stop");
 		assert.equal(enterAction({ busy: true, canSend: true, nextProblem: true }), "send");
+	});
+});
+
+describe("Composer send label", () => {
+	it("send state shows a visible Send label, stop state does not", () => {
+		assert.match(render(), /<span>Send<\/span>/);
+		assert.doesNotMatch(render({ busy: true, canSend: false }), /<span>Send<\/span>/);
 	});
 });

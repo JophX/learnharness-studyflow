@@ -307,7 +307,7 @@ describe("ChainTableBody — the floating selection bar (never shifts layout)", 
 
 	it("a premise WITHOUT its conclusion derives as the singleton it becomes", () => {
 		const html = render({ selectMode: true, selection: new Set(["a", "d"]) });
-		assert.ok(html.includes("2 nodes → 2 chains"), "no follows-edge survives inside the selection");
+		assert.ok(html.includes("2 concepts → 2 chains"), "no follows-edge survives inside the selection");
 	});
 });
 
@@ -327,7 +327,7 @@ describe("ChainTableBody — the fuzzy search (grouped + auto-expand)", () => {
 		assert.ok(!html.includes("cluster-group-notes1") === false, "notes1 still renders (it has a match)");
 		assert.ok(!html.includes("Ethics lesson") === false, "chat1 still renders (it has a match)");
 		// the floating bar is never search-filtered
-		assert.ok(html.includes("3 nodes → 1 chain"));
+		assert.ok(html.includes("3 concepts → 1 chain"));
 	});
 
 	it("no matches: the honest empty line", () => {
@@ -354,7 +354,7 @@ describe("ChainTableOverlay — the lifted practice pick (owner vision, 2026-10-
 
 	it("CONTROLLED selection renders the caller's set — the bar counts it live", () => {
 		const html = overlay({ selectMode: true, controlledSelection: new Set(["a", "b", "c1"]) });
-		assert.ok(html.includes("3 nodes → 1 chain"), "the bar reflects the lifted set, not internal state");
+		assert.ok(html.includes("3 concepts → 1 chain"), "the bar reflects the lifted set, not internal state");
 	});
 
 	it("select mode: Done replaces the delete fence — no way to delete while picking", () => {

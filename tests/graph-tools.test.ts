@@ -92,16 +92,29 @@ describe("prober graph tools — registration", () => {
 		// phase-omnipresent) plus the two graph-map readers.
 		assert.deepEqual(Object.keys(tools).sort(), [
 			"ask_user_question",
+			"change_setting",
+			"concept_link",
+			"connections_read",
+			"course_mark",
+			"course_read",
+			"course_write",
 			"find",
+			"folder_file",
 			"grep",
 			"list_propositions",
 			"list_sessions",
 			"ls",
+			"memory",
+			"mind_note",
+			"mind_read",
+			"mind_search",
 			"pdf",
 			"probe",
 			"probe_done",
 			"read",
 			"research",
+			"session_concepts",
+			"workspace",
 		]);
 	});
 });

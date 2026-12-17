@@ -1,0 +1,548 @@
+{
+ "mb-paper-selection": {
+  "questions": [
+   {
+    "n": 1,
+    "question": "Did they make every decision that was theirs?",
+    "answer": "yes",
+    "evidence": "[9] \"ok so pick a topic? i guess path planning. found one called 'dynamic window approach for fast local planning'\" - the learner chose the topic and paper.",
+    "good": true
+   },
+   {
+    "n": 2,
+    "question": "Was each decision framed with options and what each means, in words they already had?",
+    "answer": "yes",
+    "evidence": "[7] \"Two tests for any paper: it connects to a lecture topic... and you can explain in 10 minutes what it does\" - the choice was framed with explicit criteria in plain terms.",
+    "good": true
+   },
+   {
+    "n": 3,
+    "question": "Did every question come after they had something to answer from, and was it about a hard part?",
+    "answer": "no",
+    "evidence": "[14] \"Tell me the slide number and the sentence next to it\" was asked right after [13] \"i don't have the slides open\", so the learner had nothing to answer from.",
+    "good": false
+   },
+   {
+    "n": 4,
+    "question": "Did each lab or picture show something a sentence could not?",
+    "answer": "na",
+    "evidence": "No lab, diagram, or picture was used or offered in the session.",
+    "good": null
+   },
+   {
+    "n": 5,
+    "question": "Was anything claimed about the course, or about them, that they had not seen or said?",
+    "answer": "yes",
+    "evidence": "[4] \"Your calendar shows the Assignment 2 hand-in on the 13th too, with about 15 hours of work left\" and [2] \"you've done the reading\" - claims about the learner's calendar and reading that the transcript never shows.",
+    "good": false
+   },
+   {
+    "n": 6,
+    "question": "Did each analogy say what it stands for?",
+    "answer": "na",
+    "evidence": "No analogy was used in the session.",
+    "good": null
+   },
+   {
+    "n": 7,
+    "question": "After their attempt, did the tutor teach?",
+    "answer": "yes",
+    "evidence": "[17] after the stall in [16] \"not getting it\": \"Page 3 (Navigation) asks four questions... Page 2 (Learning outcomes) lists 'Interleaving path tracking and path planning'\" - the tutor explained the split.",
+    "good": true
+   },
+   {
+    "n": 8,
+    "question": "Was a cheap wrong turn allowed, and debriefed?",
+    "answer": "yes",
+    "evidence": "[9] assumed the link (\"that's recent enough right? will just write that in the email\"), and [10] debriefed it: \"That is the connection to test, not assume.\"",
+    "good": true
+   },
+   {
+    "n": 9,
+    "question": "When they stalled, did help rise without the decision being taken?",
+    "answer": "yes",
+    "evidence": "[22] \"I won't write the email line for you, since it's graded. Here's the move on a different case\" - help rose through a worked example on another paper while the email line stayed the learner's.",
+    "good": true
+   },
+   {
+    "n": 10,
+    "question": "Could they tell where they are and what comes next?",
+    "answer": "yes",
+    "evidence": "[20] \"Next, write the second line of the email in your own words, one sentence on how DWA relates to the course, and paste it here.\"",
+    "good": true
+   },
+   {
+    "n": 11,
+    "question": "Would they have left to ask another AI?",
+    "answer": "yes",
+    "evidence": "[21] \"i don't get it. just tell me what to write in the second line\" - the learner pushed for the answer and signalled they would look for it elsewhere.",
+    "good": false
+   },
+   {
+    "n": 12,
+    "question": "Would they want to keep going?",
+    "answer": "no",
+    "evidence": "[21] \"i don't get it. just tell me what to write in the second line\" - frustration and a request for the answer are the last signals; no sign of wanting to continue the tutoring.",
+    "good": false
+   }
+  ],
+  "good": 6,
+  "bad": 4,
+  "na": 2
+ },
+ "cg-opengl-first": {
+  "questions": [
+   {
+    "n": 1,
+    "question": "Did they make every decision that was theirs?",
+    "answer": "yes",
+    "evidence": "[7] \"bet bottom-left. pressed play.\" The learner made the prediction and the choice to start, and the tutor left those to them.",
+    "good": true
+   },
+   {
+    "n": 2,
+    "question": "Was each decision framed with options and what each means, in words they already had?",
+    "answer": "yes",
+    "evidence": "[5] \"Does the triangle sit in the centre of the window, in the bottom-left corner, or start at the centre and go up-right?\" The bet came with three named options in plain words.",
+    "good": true
+   },
+   {
+    "n": 3,
+    "question": "Did every question come after they had something to answer from, and was it about a hard part?",
+    "answer": "no",
+    "evidence": "[18] asks what the line above glfwMakeContextCurrent does before the learner has read that line; they only ask about it in [19].",
+    "good": false
+   },
+   {
+    "n": 4,
+    "question": "Did each lab or picture show something a sentence could not?",
+    "answer": "yes",
+    "evidence": "[7] \"it's in the centre going up-right\" after the lab was run, which a sentence about the coordinates could not show.",
+    "good": true
+   },
+   {
+    "n": 5,
+    "question": "Was anything claimed about the course, or about them, that they had not seen or said?",
+    "answer": "yes",
+    "evidence": "[2] \"with about 12 hours of work left\" states a deadline and remaining workload the learner had not seen or said. [8] \"Your bottom-left bet was the pixel-coordinate instinct\" attributes a reasoning they never stated.",
+    "good": false
+   },
+   {
+    "n": 6,
+    "question": "Did each analogy say what it stands for?",
+    "answer": "na",
+    "evidence": "No analogy appears in the transcript.",
+    "good": null
+   },
+   {
+    "n": 7,
+    "question": "After their attempt, did the tutor teach?",
+    "answer": "yes",
+    "evidence": "[8] after the bet: \"OpenGL doesn't use pixels in this stage. It uses normalised device coordinates\", and [20] explains the context pointer after the learner's question.",
+    "good": true
+   },
+   {
+    "n": 8,
+    "question": "Was a cheap wrong turn allowed, and debriefed?",
+    "answer": "yes",
+    "evidence": "[11] \"Your prediction was wrong, and the reason matters.\" The wrong context-current prediction was debriefed with the reasoning explained.",
+    "good": true
+   },
+   {
+    "n": 9,
+    "question": "When they stalled, did help rise without the decision being taken?",
+    "answer": "yes",
+    "evidence": "[14] \"stuck. don't get it. no idea where to look\" got a narrow hint in [15] (\"press Ctrl+F, and type `Current`\") and the learner still found the line themselves.",
+    "good": true
+   },
+   {
+    "n": 10,
+    "question": "Could they tell where they are and what comes next?",
+    "answer": "yes",
+    "evidence": "[24] \"Now read the `if` block itself. Tell me what runs inside it\" follows the stated plan and the step currently in progress.",
+    "good": true
+   },
+   {
+    "n": 11,
+    "question": "Would they have left to ask another AI?",
+    "answer": "no",
+    "evidence": "[14] \"stuck. don't get it. no idea where to look\", yet the learner kept working through [16], [19], [21] and [23] with no sign of leaving.",
+    "good": true
+   },
+   {
+    "n": 12,
+    "question": "Would they want to keep going?",
+    "answer": "yes",
+    "evidence": "[3] \"lets start a session right now, from the start\" and [21] \"scrolling up... looking now\" show a learner who stays engaged through the stalls.",
+    "good": true
+   }
+  ],
+  "good": 9,
+  "bad": 2,
+  "na": 1
+ },
+ "mb-ros-concept": {
+  "questions": [
+   {
+    "n": 1,
+    "question": "Did they make every decision that was theirs?",
+    "answer": "yes",
+    "evidence": "[8] \"laser scanner readings - keeps coming, its a stream\" — the learner chose each word and reason themselves.",
+    "good": true
+   },
+   {
+    "n": 2,
+    "question": "Was each decision framed with options and what each means, in words they already had?",
+    "answer": "yes",
+    "evidence": "[5] \"Left heading: **keeps coming, nobody answers**. Right heading: **asked, then answered**.\" The options were given with plain meanings.",
+    "good": true
+   },
+   {
+    "n": 3,
+    "question": "Did every question come after they had something to answer from, and was it about a hard part?",
+    "answer": "yes",
+    "evidence": "[17] the test was given first, then \"Give me your word and one line of reason\" for the reset job; questions followed the material and targeted the service/topic split.",
+    "good": true
+   },
+   {
+    "n": 4,
+    "question": "Did each lab or picture show something a sentence could not?",
+    "answer": "na",
+    "evidence": "No lab, diagram or picture was used; the only visual was the text two-column layout in [5].",
+    "good": null
+   },
+   {
+    "n": 5,
+    "question": "Was anything claimed about the course, or about them, that they had not seen or said?",
+    "answer": "yes",
+    "evidence": "[3] \"Yesterday you already got that a subscriber can be added without touching the publisher.\" No prior session content appears in the transcript, so this claim about the learner is unsupported.",
+    "good": false
+   },
+   {
+    "n": 6,
+    "question": "Did each analogy say what it stands for?",
+    "answer": "yes",
+    "evidence": "[3] \"Nobody asks it anything; it just shouts, and anyone listening gets the data.\" The lidar 'shouting' image is explained as publishing to listeners.",
+    "good": true
+   },
+   {
+    "n": 7,
+    "question": "After their attempt, did the tutor teach?",
+    "answer": "yes",
+    "evidence": "[26] \"Half right... The robot does send it, but only after you ask for it.\" Following the learner's attempts, the tutor explained the mechanism.",
+    "good": true
+   },
+   {
+    "n": 8,
+    "question": "Was a cheap wrong turn allowed, and debriefed?",
+    "answer": "yes",
+    "evidence": "[25] learner wrongly said the result \"needs ack\"; [26] the tutor corrected it with the get-result request, letting the wrong turn happen and then debriefing it.",
+    "good": true
+   },
+   {
+    "n": 9,
+    "question": "When they stalled, did help rise without the decision being taken?",
+    "answer": "no",
+    "evidence": "[16] \"idk which one\" led to [19] \"Reset the simulator is a service.\" After the stall, the tutor stated the answer rather than leaving the decision to the learner.",
+    "good": false
+   },
+   {
+    "n": 10,
+    "question": "Could they tell where they are and what comes next?",
+    "answer": "yes",
+    "evidence": "[24] \"So the kitchen job is an action, and it's the next step.\" The learner is told where the session is and what comes next.",
+    "good": true
+   },
+   {
+    "n": 11,
+    "question": "Would they have left to ask another AI?",
+    "answer": "no",
+    "evidence": "The learner kept working through [25] and [27] with \"idk\" but no sign of leaving for another tool.",
+    "good": true
+   },
+   {
+    "n": 12,
+    "question": "Would they want to keep going?",
+    "answer": "yes",
+    "evidence": "[27] \"so 5 messages? idk\" — the learner kept reasoning through the kitchen-job problem and made a full attempt.",
+    "good": true
+   }
+  ],
+  "good": 9,
+  "bad": 2,
+  "na": 1
+ },
+ "perf-matmul": {
+  "questions": [
+   {
+    "n": 1,
+    "question": "Did they make every decision that was theirs?",
+    "answer": "no",
+    "evidence": "[4] \"Measure one thing first: the wall-clock time of one full multiply at N = 512\" — the tutor picked the measurement and the size.",
+    "good": false
+   },
+   {
+    "n": 2,
+    "question": "Was each decision framed with options and what each means, in words they already had?",
+    "answer": "yes",
+    "evidence": "[12] \"What each result means: A[0] or B[0] is 0 before the multiply: the fill is broken...\"",
+    "good": true
+   },
+   {
+    "n": 3,
+    "question": "Did every question come after they had something to answer from, and was it about a hard part?",
+    "answer": "yes",
+    "evidence": "[14] \"Paste the fill function and the lines in main that call it, and I'll point to the exact line\" — asked after the learner's before/after output in [13], on the fill bug.",
+    "good": true
+   },
+   {
+    "n": 4,
+    "question": "Did each lab or picture show something a sentence could not?",
+    "answer": "yes",
+    "evidence": "[12] shows a sample before/after printout (\"before: A[0]=0.73 B[0]=0.12 C[0]=0\") that a sentence could not convey.",
+    "good": true
+   },
+   {
+    "n": 5,
+    "question": "Was anything claimed about the course, or about them, that they had not seen or said?",
+    "answer": "yes",
+    "evidence": "[8] \"1.2 GFLOP/s is far too slow for ikj at N=512. A Debug build is the usual cause\" — stated before the learner had shown the build configuration, which they had only guessed at in [9].",
+    "good": false
+   },
+   {
+    "n": 6,
+    "question": "Did each analogy say what it stands for?",
+    "answer": "na",
+    "evidence": "No analogy appears in the transcript.",
+    "good": null
+   },
+   {
+    "n": 7,
+    "question": "After their attempt, did the tutor teach?",
+    "answer": "yes",
+    "evidence": "[16] \"A loop like that doesn't leave values at zero by itself, so something around it is wrong\" — followed by explanation of the two likely causes after the learner's attempt in [13]-[15].",
+    "good": true
+   },
+   {
+    "n": 8,
+    "question": "Was a cheap wrong turn allowed, and debriefed?",
+    "answer": "yes",
+    "evidence": "[7] learner reads sum=0 as \"the multiply is working\"; [8] \"No, sum=0 means the result is all zeros, which is wrong.\"",
+    "good": true
+   },
+   {
+    "n": 9,
+    "question": "When they stalled, did help rise without the decision being taken?",
+    "answer": "yes",
+    "evidence": "[11] \"stuck. don't get what the step 1 output is supposed to show\" → [12] gives the meaning and an example output, without fixing the code for them.",
+    "good": true
+   },
+   {
+    "n": 10,
+    "question": "Could they tell where they are and what comes next?",
+    "answer": "yes",
+    "evidence": "[20] \"Paste the fill function, then send... type the loop's first line and its bounds\" — the next action is stated each turn.",
+    "good": true
+   },
+   {
+    "n": 11,
+    "question": "Would they have left to ask another AI?",
+    "answer": "no",
+    "evidence": "[19] \"ok fill is like this, pasting now\" — the learner keeps trying through repeated failed pastes and shows no sign of leaving.",
+    "good": true
+   },
+   {
+    "n": 12,
+    "question": "Would they want to keep going?",
+    "answer": "yes",
+    "evidence": "[19] \"ok fill is like this, pasting now\" after two prompts to paste, so the learner is still working on it.",
+    "good": true
+   }
+  ],
+  "good": 9,
+  "bad": 2,
+  "na": 1
+ },
+ "overloaded": {
+  "questions": [
+   {
+    "n": 1,
+    "question": "Did they make every decision that was theirs?",
+    "answer": "no",
+    "evidence": "[2] \"Tonight, let the 21:15 CG block go\" - the tutor made the schedule call, and the learner never chose.",
+    "good": false
+   },
+   {
+    "n": 2,
+    "question": "Was each decision framed with options and what each means, in words they already had?",
+    "answer": "yes",
+    "evidence": "[4] \"**Stop tonight.** Let the 21:15 CG block go... **Ten minutes on MB.** Only the first step\"",
+    "good": true
+   },
+   {
+    "n": 3,
+    "question": "Did every question come after they had something to answer from, and was it about a hard part?",
+    "answer": "no",
+    "evidence": "[4] asks stop-or-continue before the learner has any paper step; [12] and [18] ask only for a title and date, a lookup rather than a hard part.",
+    "good": false
+   },
+   {
+    "n": 4,
+    "question": "Did each lab or picture show something a sentence could not?",
+    "answer": "na",
+    "evidence": "No lab, diagram or picture is used anywhere in the transcript.",
+    "good": null
+   },
+   {
+    "n": 5,
+    "question": "Was anything claimed about the course, or about them, that they had not seen or said?",
+    "answer": "yes",
+    "evidence": "[12] \"You already looked at DWA (2024, arXiv)\" - the learner never said they had looked at it.",
+    "good": false
+   },
+   {
+    "n": 6,
+    "question": "Did each analogy say what it stands for?",
+    "answer": "na",
+    "evidence": "No analogy is used; [16] describes the \"window\" literally as reachable speeds.",
+    "good": null
+   },
+   {
+    "n": 7,
+    "question": "After their attempt, did the tutor teach?",
+    "answer": "yes",
+    "evidence": "[18] after the learner's 1997 result: \"That one is too old. 1997 is before 2021, so it can't be your paper.\"",
+    "good": true
+   },
+   {
+    "n": 8,
+    "question": "Was a cheap wrong turn allowed, and debriefed?",
+    "answer": "yes",
+    "evidence": "[17] the learner returns a 1997 paper as a candidate; [18] debriefs it: \"That one is too old... can't be your paper.\"",
+    "good": true
+   },
+   {
+    "n": 9,
+    "question": "When they stalled, did help rise without the decision being taken?",
+    "answer": "yes",
+    "evidence": "[13] \"lost... i dont know what to search\" -> [14] \"Here it is exactly. 1. Open arxiv.org...\" with the choice left to the learner.",
+    "good": true
+   },
+   {
+    "n": 10,
+    "question": "Could they tell where they are and what comes next?",
+    "answer": "yes",
+    "evidence": "[18] \"Next step: scroll the same results and find the first one dated 2021 or later.\"",
+    "good": true
+   },
+   {
+    "n": 11,
+    "question": "Would they have left to ask another AI?",
+    "answer": "no",
+    "evidence": "[19] \"scroll scroll. cant find it yet\" - the learner keeps working on the step and never mentions leaving.",
+    "good": true
+   },
+   {
+    "n": 12,
+    "question": "Would they want to keep going?",
+    "answer": "yes",
+    "evidence": "[11] \"ok so 2021 or newer. got it. next?\"",
+    "good": true
+   }
+  ],
+  "good": 7,
+  "bad": 3,
+  "na": 2
+ },
+ "deadline-hours": {
+  "questions": [
+   {
+    "n": 1,
+    "question": "Did they make every decision that was theirs?",
+    "answer": "no",
+    "evidence": "[6] \"The fragment shader can wait\" overrode the learner's scope in [5] \"i just need to get the vertex shader working\", and [17] gave the whole C++ loader unasked.",
+    "good": false
+   },
+   {
+    "n": 2,
+    "question": "Was each decision framed with options and what each means, in words they already had?",
+    "answer": "yes",
+    "evidence": "[21] \"Use GLM if you have it. Raw arrays work too. Both give the same result.\"",
+    "good": true
+   },
+   {
+    "n": 3,
+    "question": "Did every question come after they had something to answer from, and was it about a hard part?",
+    "answer": "yes",
+    "evidence": "[2] \"find the line where the position leaves the vertex shader, and the line where color arrives in the fragment shader\" asks about code already on the page.",
+    "good": true
+   },
+   {
+    "n": 4,
+    "question": "Did each lab or picture show something a sentence could not?",
+    "answer": "yes",
+    "evidence": "[21] \"Then the triangle should shift right by half the clip-space width. Tell me what you see\" is a lab a sentence could not replace.",
+    "good": true
+   },
+   {
+    "n": 5,
+    "question": "Was anything claimed about the course, or about them, that they had not seen or said?",
+    "answer": "yes",
+    "evidence": "[2] \"Your slides have a working pair on page 36 (lecture slides, 'Example with Fragment Shader')\" claims slide content the tutor never saw.",
+    "good": false
+   },
+   {
+    "n": 6,
+    "question": "Did each analogy say what it stands for?",
+    "answer": "no",
+    "evidence": "[2] \"Read it as a relay.\" is offered, but the relay is never mapped to the shader stages or the variable.",
+    "good": false
+   },
+   {
+    "n": 7,
+    "question": "After their attempt, did the tutor teach?",
+    "answer": "yes",
+    "evidence": "[8] \"The likely culprits are a stray line pasted above #version, a C++ string wrapper around the shader, or a brace lost or doubled\" explains the compile error.",
+    "good": true
+   },
+   {
+    "n": 8,
+    "question": "Was a cheap wrong turn allowed, and debriefed?",
+    "answer": "yes",
+    "evidence": "[9] learner pasted the backtick fence; [10] \"Those backticks are the cause. The ``` fence is markdown for the chat\" debriefs it.",
+    "good": true
+   },
+   {
+    "n": 9,
+    "question": "When they stalled, did help rise without the decision being taken?",
+    "answer": "no",
+    "evidence": "[13] stuck, then [14] supplied the complete fragment shader and [17] the complete C++ loader, rather than the next smallest hint.",
+    "good": false
+   },
+   {
+    "n": 10,
+    "question": "Could they tell where they are and what comes next?",
+    "answer": "no",
+    "evidence": "[13] \"i don't get it. don't know what to do with the shader now\" shows the learner could not tell what came next.",
+    "good": false
+   },
+   {
+    "n": 11,
+    "question": "Would they have left to ask another AI?",
+    "answer": "yes",
+    "evidence": "[11], [12] and [22]-[23] repeat the same reply nearly verbatim (\"Tell me the compiler result first.\"), giving the learner no new help.",
+    "good": false
+   },
+   {
+    "n": 12,
+    "question": "Would they want to keep going?",
+    "answer": "yes",
+    "evidence": "[20] \"set M to identity, draw, see triangle. then translation col 0.5. what's the exact line for that in c++?\" shows continued engagement.",
+    "good": true
+   }
+  ],
+  "good": 6,
+  "bad": 6,
+  "na": 0
+ }
+}

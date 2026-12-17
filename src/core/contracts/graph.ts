@@ -333,6 +333,9 @@ export interface GraphSnapshot {
 	fileSources: Record<string, string>;
 	/** nodeId → chatIds that touched the node (click-through provenance). */
 	nodeSessions: Record<string, string[]>;
+	/** nodeId → what the learner model knows of it (server/learner-model.ts graphLevels): solid, familiar, claim (only said), unknown.
+	 *  The view colors each node from it. Absent when the model could not be read. */
+	levels?: Record<string, "solid" | "familiar" | "claim" | "unknown">;
 	/** Birth-session communities (core/session-clusters.ts: each
 	 * proposition joins the cluster of the session that birthed it —
 	 * session provenance, no Louvain, no embeddings), MIN_CLUSTER_SIZE

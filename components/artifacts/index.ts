@@ -1,7 +1,10 @@
 import type { ComponentType } from "react";
 import type { ArtifactPartProps } from "@/src/core";
 import { DemoCard } from "@/components/artifacts/demo-card";
+import { LabCard } from "@/components/artifacts/lab-card";
+import { LabCard as LabOpenCard } from "@/components/artifacts/lab-frame";
 import { JobCard, PdfJobCard } from "@/components/artifacts/job-card";
+import { TaskCard } from "@/components/artifacts/task-card";
 import { VisualCard } from "@/components/artifacts/visual-card";
 import { ImageCard } from "@/components/artifacts/image-card";
 import { ProbeDoneCard } from "@/components/artifacts/probe-done-card";
@@ -28,6 +31,9 @@ export const artifactRenderers: Record<string, ComponentType<ArtifactPartProps>>
 	// part-level plan_init divider retired with it).
 	// Artifacts (W6 fills in the components):
 	demo: DemoCard,
+	lab_write: LabCard,
+	lab_open: LabOpenCard, // a prepared lab from the library, in the sandboxed lab frame
+	task: TaskCard, // something done outside the app: the command, what to look for, a box for what they got
 	visual: VisualCard,
 	// A learner image shown as-is (issue #363): the picture itself, inline.
 	show_image: ImageCard,

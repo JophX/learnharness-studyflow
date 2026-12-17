@@ -85,7 +85,7 @@ describe("activity dock pure layer", () => {
 			status: "error",
 			activity: "failed",
 			// the runner composes the envelope's error verbatim (invariant tail)
-			error: "No OpenRouter key is set — add one in Settings → Keys",
+			error: "No OpenRouter key is set — add one in Settings → Providers",
 		});
 		const blob = toBlobs({ jobs: [refused], extractions: [] })[0]!;
 		assert.equal(blob.activity, "needs a provider key");
@@ -188,12 +188,9 @@ describe("activity dock pure layer", () => {
 });
 
 describe("activity section render", () => {
-	it("renders the ALWAYS-PRESENT header when idle — empty means empty, nothing hides", () => {
-		const html = renderToStaticMarkup(<ActivitySection feed={{ jobs: [], extractions: [] }} />);
-		assert.match(html, /data-testid="activity-section"/);
-		assert.match(html, /Background agents/);
-		assert.doesNotMatch(html, /activity-blob-(job|extraction)/, "no rows while idle");
-		assert.doesNotMatch(html, /activity-total-cost/, "the cost span is population, not decoration");
+	it("renders nothing when idle: the section exists only while something runs", () => {
+		assert.equal(renderToStaticMarkup(<ActivitySection feed={{ jobs: [], extractions: [] }} />), "");
+		assert.equal(renderToStaticMarkup(<ActivitySection />), "");
 	});
 
 	it("renders one blob per running process with cost, elapsed, and the abort affordance", () => {
@@ -215,7 +212,7 @@ describe("activity section render", () => {
 		assert.match(html, /activity-blob-cost[^>]*>—</);
 		assert.match(html, /data-testid="activity-abort"/, "END on the blob face, popover-independent");
 		assert.match(html, /\bEnd\b/, "the explicit END button");
-		assert.match(html, /Background agents/);
+		assert.match(html, /Working for you/);
 		// Total cost: nothing priced → "—" in the header.
 		assert.match(html, /activity-total-cost[^>]*>—</);
 		// Truncation-reveals KEEP native title (tooltip wave mechanism rule):
@@ -249,5 +246,16 @@ describe("activity section render", () => {
 		// two identical priced jobs → 2 × $0.002 = $0.0040 total (pi prices,
 		// glm-5.3-flash drifted in pi-ai 0.87.1)
 		assert.match(html, /activity-total-cost[^>]*>\$0\.0040</);
+	});
+});
+describe("lesson plans in the dock (10 Nov: a failed plan must be seen)", () => {
+	const plan = { id: "mb/t-paper", course: "mb", title: "Paper selection", mode: "urgent", phase: "writing" as const, turns: 3, startedAt: NOW - 60_000 };
+	it("a plan being written is not shown (engine work, 10 Nov: \"writing the lesson plan, step 11\" was noise); a failed one shows its reason", () => {
+		assert.deepEqual(toBlobs({ jobs: [], extractions: [], plans: [plan] }), []);
+		const html = renderToStaticMarkup(<ActivitySection feed={{ jobs: [], extractions: [], plans: [plan], planFailures: [] }} />);
+		assert.doesNotMatch(html, /Paper selection|writing the lesson plan/);
+		const failed = renderToStaticMarkup(<ActivitySection feed={{ jobs: [], extractions: [], planFailures: [{ id: "mb/t-x", course: "mb", title: "Paper selection", error: "The plan was not done after 30 min, so it was stopped.", at: NOW }] }} />);
+		assert.match(failed, /No lesson plan: Paper selection/);
+		assert.match(failed, /not done after 30 min/);
 	});
 });

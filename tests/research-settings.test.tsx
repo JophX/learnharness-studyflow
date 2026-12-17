@@ -38,6 +38,7 @@ it("keyless settings keep Research interactive while search-engine setup retains
 	try {
 		await act(async () => {
 			root.render(<AgentSection
+				initialAdvanced
 				agent={{ tools: { research: true } }}
 				models={undefined}
 				graph={undefined}

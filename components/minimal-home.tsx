@@ -72,7 +72,7 @@ export function KnowledgeSummary({
 				{importedNotes} {importedNotes === 1 ? "imported note" : "imported notes"}
 			</p>
 			{empty && (
-				<div className="pt-2 font-ui text-xs text-muted-foreground/70">
+				<div className="pt-2 font-ui text-xs text-muted-foreground">
 					<p>Start a session to begin learning.</p>
 					<p className="mt-1">Attach your material with the paperclip or drag and drop.</p>
 				</div>
@@ -99,19 +99,20 @@ export function MinimalHome({
 	const [chats, setChats] = useState<ChatSummary[]>([]);
 	const [chainsOpen, setChainsOpen] = useState(false);
 
+	// A read that fails must say so: the counts below would otherwise read as a true "0".
+	const [loadFailed, setLoadFailed] = useState<string[]>([]);
 	const readState = useCallback(() => {
-		fetch("/api/graph")
-			.then((res) => res.json() as Promise<GraphSnapshot>)
-			.then(setSnapshot)
-			.catch(() => {});
-		fetch("/api/graph/costs")
-			.then((res) => res.json() as Promise<GraphCostSummary>)
-			.then(setCosts)
-			.catch(() => {});
-		fetch("/api/chats")
-			.then((res) => res.json() as Promise<{ chats: ChatSummary[] }>)
-			.then((body) => setChats(body.chats))
-			.catch(() => {});
+		const read = <T,>(name: string, url: string, apply: (body: T) => void) => {
+			const fail = (why: string) => setLoadFailed((f) => (f.includes(name) ? f : [...f, `${name} (${why})`]));
+			setLoadFailed((f) => f.filter((x) => !x.startsWith(`${name} (`)));
+			fetch(url)
+				.then((res) => { if (!res.ok) throw new Error(`the server answered ${res.status}`); return res.json() as Promise<T>; })
+				.then(apply)
+				.catch((e) => fail(e instanceof Error ? e.message : String(e)));
+		};
+		read<GraphSnapshot>("your notes", "/api/graph", setSnapshot);
+		read<GraphCostSummary>("the cost summary", "/api/graph/costs", setCosts);
+		read<{ chats: ChatSummary[] }>("your sessions", "/api/chats", (body) => setChats(body.chats));
 	}, []);
 	useEffect(() => {
 		readState();
@@ -134,6 +135,12 @@ export function MinimalHome({
 
 	return (
 		<div className="relative h-full">
+			{loadFailed.length > 0 && (
+				<div role="alert" data-testid="home-load-failed" className="absolute left-1/2 top-14 z-10 -translate-x-1/2 rounded-lg border border-red-400/50 bg-background/95 px-3 py-2 text-xs shadow-lg">
+					Could not load {loadFailed.join(", ")}. The numbers below may be missing, not zero.{" "}
+					<button type="button" className="underline" onClick={readState}>Try again</button>
+				</div>
+			)}
 			{/* The quiet summary — centered, biased up off the composer. */}
 			<div className="pointer-events-none flex h-full items-center justify-center pb-40">
 				<KnowledgeSummary

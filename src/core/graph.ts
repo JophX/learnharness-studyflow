@@ -67,7 +67,7 @@ import type {
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { formatChainLine } from "./chains.ts";
 import { attachImpToCommunities, birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
-import { sourceFileLabel } from "./source-label.ts";
+import { materialLabel } from "./source-label.ts";
 import type { ChatStore, GraphStore } from "./ports.ts";
 
 /** The storage ports every graph operation needs, passed explicitly. */
@@ -571,7 +571,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 			const file = fileSources[community.id];
 			return {
 				id: community.id,
-				label: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file)),
+				label: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? materialLabel(file)),
 				members: community.members,
 			};
 		});

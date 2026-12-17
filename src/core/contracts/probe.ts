@@ -24,16 +24,42 @@ export interface ProbeStrand {
 	/** Free-form: where the learner's edge sits on this strand — floor,
 	 *  ceiling, misconceptions found, what to build from. */
 	assessment: string;
+	/** The learner's own words from an answer, showing where they stand. */
+	evidence?: string;
+	/** Underneath the field itself: mathematics, programming, experience. */
+	foundation?: boolean;
+}
+
+/** One thing the learner named, or that the target depends on: tested (a strand) or waived (their words). */
+export interface ProbeCoverage {
+	/** The prerequisite, experience or foundation (e.g. "linear algebra"). */
+	item: string;
+	/** "learner": they named it themselves. "target": the stated target depends on it. */
+	source: "learner" | "target";
+	/** Their exact words naming it (required when source is "learner"). */
+	quote?: string;
+	/** The strand above that tests it. */
+	strand?: string;
+	/** Instead of a strand: their exact words saying to skip it. */
+	waiver?: string;
 }
 
 /** The prober's read of the learner, carried by probe_done. */
 export interface ProbeAssessment {
+	coverage?: ProbeCoverage[];
+	target?: ProbeTarget;
 	strands: ProbeStrand[];
 	/** Optional overall synthesis: the learner's apparent goal and edge. */
 	summary?: string;
 }
 
 /** probe_done tool input (the assessment the prober authors). */
+export interface ProbeTarget {
+	format: "quick" | "lesson" | "course";
+	depth: "idea" | "use" | "math" | "build";
+	words: string;
+}
+
 export interface ProbeDoneInput {
 	assessment: ProbeAssessment;
 }
@@ -58,8 +84,35 @@ export const probeDoneInputSchema = Type.Object({
 							"Where his edge sits on this strand: the floor (what he reliably gets right), the ceiling (where it runs out), " +
 							"misconceptions found, and what the lesson should build from.",
 					}),
+					evidence: Type.Optional(Type.String({
+						description: "A short exact quote of the learner's own words from an answer on this strand. Refused if they never said it, so a strand you did not ask about cannot be listed.",
+					})),
+					foundation: Type.Optional(Type.Boolean({
+						description: "True when this sits underneath the field itself: mathematics, programming, or experience the explanations lean on.",
+					})),
 				}),
 				{ minItems: 1, description: "Every strand the planned lesson will depend on, each with your read of his edge on it." },
+			),
+			coverage: Type.Optional(Type.Array(
+				Type.Object({
+					item: Type.String({ description: "A prerequisite, experience or foundation: something they named, or that their target depends on." }),
+					source: Type.Union([Type.Literal("learner"), Type.Literal("target")], { description: "'learner' if they named it themselves, 'target' if the target depends on it." }),
+					quote: Type.Optional(Type.String({ description: "Their exact words naming it. Required when source is 'learner'." })),
+					strand: Type.Optional(Type.String({ description: "The name of the strand that tested it." })),
+					waiver: Type.Optional(Type.String({ description: "Instead of a strand: their exact words saying to skip it. Never your own judgment." })),
+				}),
+				{ description: "Everything the learner named (prerequisites, experience, background) and every foundation their target depends on. Each is either tested by a strand or waived in their own words. Required; [] only if they named nothing and the target needs no foundations." },
+			)),
+			target: Type.Optional(
+				Type.Object({
+					format: Type.Union([Type.Literal("quick"), Type.Literal("lesson"), Type.Literal("course")], {
+						description: "What the learner asked for: a short explanation, one full lesson, or a course.",
+					}),
+					depth: Type.Union([Type.Literal("idea"), Type.Literal("use"), Type.Literal("math"), Type.Literal("build")], {
+						description: "How far they want to go: what it is, use it, derive the mathematics, or build it from scratch at research level.",
+					}),
+					words: Type.String({ description: "Their goal in their own words." }),
+				}, { description: "Where the learner wants to end up, as they said it. Required." }),
 			),
 			summary: Type.Optional(
 				Type.String({

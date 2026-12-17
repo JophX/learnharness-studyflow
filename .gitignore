@@ -19,3 +19,10 @@ xai-credentials.json*
 
 # dev-fresh launcher scratch (fresh-user sim): disposable per launch
 .fresh-data/
+.next-*/
+
+# local working notes and agent files (never published)
+.agents/
+docs/WORK_LOG*
+.next-sandbox/
+.env*

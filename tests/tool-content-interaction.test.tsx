@@ -61,13 +61,13 @@ test("actual select → submit → saved result → historical Why uses source d
 
 test("committed-answer reveals keep the first paragraph inline without flattening later paragraphs", async () => {
 	const committed = String.raw`First paragraph.\n\nSecond paragraph with $\\nabla f$ and $\nu$.`;
-	const answer: QuestionAnswerData = { kind: "explain", questionText: "Explain the gradient.", answers: [], text: "Synthetic answer", committed, dontKnow: false, answeredAt: "2026-10-26T00:00:00.000Z" };
+	const answer: QuestionAnswerData = { kind: "explain", questionText: "Explain the gradient.", answers: [], text: "just tell me the answer", committed, dontKnow: false, answeredAt: "2026-10-26T00:00:00.000Z" };
 	const input = { question: answer.questionText, correctAnswer: committed };
 	const before = structuredClone(answer);
 	const host = document.createElement("div"); document.body.append(host);
 	const root = createRoot(host);
 	try {
-		await act(async () => root.render(<AnsweredCard answer={answer} input={input} />));
+		await act(async () => root.render(<AnsweredCard askRun={2} answer={answer} input={input} />));
 		const paragraphs = host.querySelectorAll("p");
 		assert.equal(paragraphs.length, 3, "question plus two committed-answer paragraphs");
 		assert.ok(paragraphs[1]!.parentElement!.classList.contains("[&>p:first-child]:inline"));

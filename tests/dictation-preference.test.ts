@@ -15,12 +15,12 @@ test("all readers immediately receive the confirmed write without another GET", 
 	const observed: string[] = [];
 	const off = store.subscribe(() => { observed.push(`${store.getSnapshot().language}:${store.getSnapshot().saving}`); });
 	failReads = true;
-	assert.equal(await store.save("multi"), true);
-	assert.equal(await store.getLanguage(), "multi");
+	assert.equal(await store.save("sv"), true);
+	assert.equal(await store.getLanguage(), "sv");
 	assert.equal(reads, 1);
 	assert.equal(notifications, 1);
-	assert(observed.includes("multi:true"));
-	assert.equal(observed.at(-1), "multi:false");
+	assert(observed.includes("sv:true"));
+	assert.equal(observed.at(-1), "sv:false");
 	off();
 });
 
@@ -59,7 +59,7 @@ test("stale reads cannot overwrite a newer write and subscribers see busy before
 	let stale!: (response: Response) => void;
 	let nextRead: Promise<Response> | undefined;
 	const store = createDictationLanguageStore(async (_url, init) => {
-		if (init?.method === "PUT") return Response.json({ settings: { version: 1, dictation: { language: "multi" } } });
+		if (init?.method === "PUT") return Response.json({ settings: { version: 1, dictation: { language: "sv" } } });
 		if (nextRead) { const response = nextRead; nextRead = undefined; return response; }
 		return Response.json({ settings: { version: 1, dictation: { language: "pl" } } });
 	});
@@ -71,11 +71,11 @@ test("stale reads cannot overwrite a newer write and subscribers see busy before
 	const off = store.subscribe(() => {
 		if (store.getSnapshot().saving && !startedDuringPublish) startedDuringPublish = store.getLanguage();
 	});
-	assert.equal(await store.save("multi"), true);
+	assert.equal(await store.save("sv"), true);
 	stale(Response.json({ settings: { version: 1, dictation: { language: "pl" } } }));
-	assert.equal(await oldRead, "multi");
-	assert.equal(await startedDuringPublish, "multi");
-	assert.equal(store.getSnapshot().language, "multi");
+	assert.equal(await oldRead, "sv");
+	assert.equal(await startedDuringPublish, "sv");
+	assert.equal(store.getSnapshot().language, "sv");
 	off();
 });
 
@@ -87,24 +87,24 @@ for (const newestFirst of [false, true]) test(`overlapping reads keep the newest
 	const second = store.load(true);
 	await Promise.resolve();
 	const old = Response.json({ settings: { version: 1, dictation: { language: "pl" } } });
-	const fresh = Response.json({ settings: { version: 1, dictation: { language: "multi" } } });
+	const fresh = Response.json({ settings: { version: 1, dictation: { language: "sv" } } });
 	if (newestFirst) { responses[1]!(fresh); responses[0]!(old); }
 	else { responses[0]!(old); responses[1]!(fresh); }
-	assert.deepEqual(await Promise.all([first, second]), ["multi", "multi"]);
-	assert.equal(await store.getLanguage(), "multi");
+	assert.deepEqual(await Promise.all([first, second]), ["sv", "sv"]);
+	assert.equal(await store.getLanguage(), "sv");
 });
 
 test("capture also waits for a write initiated as a pending read publishes its result", async () => {
 	const store = createDictationLanguageStore(async (_url, init) => Response.json({ settings: {
-		version: 1, dictation: { language: init?.method === "PUT" ? "multi" : "en" },
+		version: 1, dictation: { language: init?.method === "PUT" ? "sv" : "en" },
 	} }));
 	let started = false;
 	const off = store.subscribe(() => {
 		if (!started && store.getSnapshot().language === "en") {
 			started = true;
-			void store.save("multi");
+			void store.save("sv");
 		}
 	});
-	assert.equal(await store.getLanguage(), "multi");
+	assert.equal(await store.getLanguage(), "sv");
 	off();
 });

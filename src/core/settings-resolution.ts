@@ -28,6 +28,8 @@ import type { ChatSettings } from "./contracts/chat.ts";
 import type { SearchEngineId } from "./search.ts";
 import {
 	BACKGROUND_MODEL_ROLES,
+	SESSION_ROLE_FACTORY,
+	type SessionRole,
 	FACTORY_SETTINGS,
 	MODEL_SLOTS,
 	ROLE_SLOT,
@@ -134,6 +136,30 @@ export function resolveRoleSpec(role: ModelRole, record: UserSettings | null): E
 	return resolveModelSpec(role, override, record?.models);
 }
 
+/** The model and effort a session of this role is born with (DESIGN 11):
+ *  the record's explicit override, else the factory role default when the
+ *  strong slot is the Claude CLI (opus/max for the planner, sonnet/medium
+ *  for the rest), else the strong slot as it is. Each field is independent.
+ *  undefined = no model anywhere (fresh BYOK boot: nothing to stamp). */
+export function resolveSessionRole(role: SessionRole, record: UserSettings | null): ChatSettings | undefined {
+	const strong = record?.models?.strong;
+	const override = record?.agent?.sessionRoles?.[role];
+	let model: { provider: string; id: string } | undefined;
+	let thinkingLevel: ThinkingLevel | undefined;
+	if (strong?.model?.provider === "claude-code") {
+		const f = SESSION_ROLE_FACTORY[role];
+		model = { provider: "claude-code", id: f.id };
+		thinkingLevel = f.thinkingLevel;
+	} else if (strong?.model) {
+		model = { provider: strong.model.provider, id: strong.model.id };
+		thinkingLevel = strong.thinkingLevel;
+	}
+	model = override?.model ? { provider: override.model.provider, id: override.model.id } : model;
+	thinkingLevel = override?.thinkingLevel ?? thinkingLevel;
+	if (!model) return undefined;
+	return thinkingLevel === undefined ? { model } : { model, thinkingLevel };
+}
+
 /** Resolve one slot to its configured view, or null when the tier holds
  *  no model (a thinkingLevel-only slot is inert — the level has nothing
  *  to ride without the factory floor). */
@@ -186,6 +212,8 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 	return {
 		general: {
 			autoUpdate: record?.general?.autoUpdate ?? FACTORY_SETTINGS.general.autoUpdate,
+			naturalVoice: record?.general?.naturalVoice ?? FACTORY_SETTINGS.general.naturalVoice,
+			lookInDownloads: record?.general?.lookInDownloads ?? FACTORY_SETTINGS.general.lookInDownloads,
 		},
 		dictation: {
 			language: record?.dictation?.language ?? FACTORY_SETTINGS.dictation.language,
@@ -273,4 +301,8 @@ export function graphToolsEnabled(effective: {
 	return effective.graph.enabled && (effective.agent.graphTools.enabled ?? true);
 }
 
-
+/** The graph tools register only when the gate is on AND the graph holds something: on an empty graph
+  * the first call costs a whole model turn (measured 6.7 s) to learn that. Prober and practice share it. */
+export function graphToolsOpen(effective: Parameters<typeof graphToolsEnabled>[0], nodeCount: number): boolean {
+	return graphToolsEnabled(effective) && nodeCount > 0;
+}

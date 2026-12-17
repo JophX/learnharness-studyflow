@@ -40,12 +40,14 @@ import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
 import {
 	CONCLUDE_ACK_TEXT,
 	HANDOFF_TEXT,
+	LESSON_START_TEXT,
 	NEXT_PROBLEM_TEXT,
 	THINKING_LABEL,
 } from "./contracts/chat.ts";
 import { compactAnswerForModel, type QuestionAnswerData } from "./question-core.ts";
 import { activeCompactionOf, keptIndexFor } from "./compaction.ts";
 import { parseQuestionInput } from "./tool-parts.ts";
+import { capToolResultContent } from "./token-guard.ts";
 
 /** The hard-invariant wording for an aborted turn's unanswered calls —
  *  carried over verbatim from the pre-native era so the model's view
@@ -76,7 +78,8 @@ export interface LhMarkerMessage {
 		| "practice-thinking"
 		| "practice-next"
 		| "problem-dismissed"
-		| "compaction";
+		| "compaction"
+		| "reply-nudge";
 	/** The model-facing text ("" for plan blocks — UI-only). */
 	content: string;
 	display: boolean;
@@ -178,6 +181,23 @@ export function newMessageId(): string {
 // ─── constructors (the input-event → native append mapping lives in
 //     core/input-events.ts; steers in core/contracts/jobs.ts) ─────────────────
 
+/** The note a run gets when it was about to end showing the learner nothing (teacher-agent.ts finishTurn): model-facing
+ *  only, never shown, and neutral for the request's cause. `viaTool`: the agent delivers through send_to_user. */
+export const REPLY_NUDGE_TEXT = {
+	tool: "Your reply did not reach the learner: ordinary text can become hidden thinking. Send your reply now with send_to_user, once, then end the turn.",
+	text: "Your reply did not reach the learner: it came back empty. Write your reply now, once.",
+} as const;
+export function newReplyNudgeMarker(viaTool: boolean): LhMarkerMessage {
+	return { id: newMessageId(), role: "custom", customType: "reply-nudge", content: viaTool ? REPLY_NUDGE_TEXT.tool : REPLY_NUDGE_TEXT.text, display: false, details: null, timestamp: Date.now() };
+}
+
+/** The note a run gets when the delivery guards held its plain final text (teacher-agent.ts finishTurn): the learner never saw it,
+ *  so it is resent through send_to_user, fixed. Model-facing only. `note` is the guard's own "Not shown: ..." line. */
+export function newHeldReplyMarker(note: string): LhMarkerMessage {
+	const why = note.replace(/^Not shown( yet)?:\s*/i, "").trim();
+	return { id: newMessageId(), role: "custom", customType: "reply-nudge", content: `Your last reply was held and the learner never saw it: ${why} Send the reply again with send_to_user, once, as the only message this turn, without mentioning the earlier version; then end the turn.`, display: false, details: null, timestamp: Date.now() };
+}
+
 /** A learner-authored user message (text input, verdict note). */
 export function newUserMessage(text: string): LhMessage & UserMessage {
 	return {
@@ -222,6 +242,12 @@ export function newAnswerResult(
 	};
 }
 
+/** True for the two messages of an old record's folder-entry pair (the synthetic probe_done a chat started inside a folder was
+ *  born with until 12 Nov; no chat gets one now, core/chat-role.ts decides the agent): scaffolding, not conversation. */
+export function isFolderEntryMessage(m: { role: string; toolCallId?: unknown; model?: unknown }): boolean {
+	return m.model === "synthetic-folder-entry" || (m.role === "toolResult" && typeof m.toolCallId === "string" && m.toolCallId.startsWith("folder_entry_"));
+}
+
 /** The probe→teach handoff wake: scaffolding, not speech — the model reads
  *  HANDOFF_TEXT, the UI renders the quiet system line. */
 export function newHandoffMessage(chatId: string): LhMarkerMessage {
@@ -234,6 +260,19 @@ export function newHandoffMessage(chatId: string): LhMarkerMessage {
 		details: { chatId },
 		timestamp: Date.now(),
 	};
+}
+
+/** Study's own start: the probe-handoff marker (same id, same wake path, same pump rules) carrying the lesson-start
+ *  text, flagged `start: "lesson"` so the transcript shows no planning divider for it. */
+export function newLessonStartMessage(chatId: string, text: string = LESSON_START_TEXT, again?: string): LhMarkerMessage {
+	// `again`: a later start in the same chat (the learner moved to other work) needs an id of its own, or delivery would skip it as done.
+	const base = newHandoffMessage(chatId);
+	return { ...base, ...(again ? { id: `${base.id}_${again}` } : {}), content: text, details: { chatId, start: "lesson" } };
+}
+
+/** The catch-up wrap-up nudge: the same wake path as the lesson start, one per chat (deterministic id). */
+export function newCatchUpWrapUpMessage(chatId: string, text: string): LhMarkerMessage {
+	return { ...newHandoffMessage(chatId), id: `steer_wrapup_${chatId}`, content: text, details: { chatId, start: "lesson" } };
 }
 
 /** The plan presentation block: pure UI history (a frozen snapshot), no
@@ -551,6 +590,18 @@ export function pendingProblemDismissalOf(messages: readonly LhMessage[]): strin
 
 // ─── the one model-facing seam (the agent's convertToLlm) ────────────────────
 
+/** The toolResult run right after the assistant at `i` (UI-only markers in between are skipped): what answers its calls on the wire. */
+function adjacentResults(messages: readonly AgentMessage[], i: number): AgentMessage[] {
+	const run: AgentMessage[] = [];
+	for (let j = i + 1; j < messages.length; j++) {
+		const m = messages[j] as { role?: string; customType?: string };
+		if (m.role === "toolResult") { run.push(messages[j]!); continue; }
+		if (m.role === "custom" && (m.customType === "plan-block" || m.customType === "problem-dismissed")) continue;
+		break;
+	}
+	return run;
+}
+
 /** The ids of every toolResult in the tail (for the dangling-call scan). */
 function resultIdsFrom(messages: readonly AgentMessage[]): Set<string> {
 	const ids = new Set<string>();
@@ -617,11 +668,20 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 	const leading =
 		(messages[0] as { role?: string } | undefined)?.role === "system" ? (messages[0] as Message) : null;
 	const out: Message[] = [];
+	const lateIds = new Set<string>();
+	// A reply nudge belongs to the run it was sent in. Once the learner has written again it is stale: shown later, it asks
+	// for that old reply on top of the new one (ENG run 1, 10 Nov: after a turn that showed nothing, the next reply came
+	// three times, once per stacked request).
+	let lastUser = -1;
+	for (let i = messages.length - 1; i >= 0; i--) if ((messages[i] as { role?: string }).role === "user") { lastUser = i; break; }
 	if (leading) out.push(leading);
 	if (head) out.push(head);
 	for (let i = leading ? Math.max(start, 1) : start; i < messages.length; i++) {
 		const m = messages[i]!;
 		const role = (m as { role?: string }).role;
+		// An old record's folder-entry pair (a synthetic probe_done, "Started inside a folder: no probe", gone since 12 Nov) is
+		// scaffolding: the model never reads it, so a marker no longer tells the teacher how to open (docs/design/opening-policy.md 3).
+		if ((role === "assistant" || role === "toolResult") && isFolderEntryMessage(m as never)) continue;
 		if (role === "custom") {
 			const marker = m as LhMarkerMessage;
 			// UI-only markers: plan blocks, and problem dismissals (the
@@ -631,6 +691,7 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			// stored position. Without a resolved head, preserve the existing
 			// full-history fallback, including the summary text.
 			if (marker.customType === "compaction" && head !== null) continue;
+			if (marker.customType === "reply-nudge" && i < lastUser) continue;
 			out.push({
 				role: "user",
 				content: [{ type: "text", text: marker.content }],
@@ -638,8 +699,22 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			});
 			continue;
 		}
+		// A late answer: the learner answered a question after later turns, so the call already got its interrupted result right
+		// after it (below). The answer rides here, in order, as their words, never as a second result for the same call.
+		if (role === "toolResult" && lateIds.has((m as ToolResultMessage).toolCallId)) {
+			const r = m as ToolResultMessage;
+			const text = r.content.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
+			out.push({ role: "user", content: [{ type: "text", text: `The learner answered your earlier ${r.toolName} question (after the turns since): ${text}` }], timestamp: r.timestamp });
+			continue;
+		}
 		// Strip app-only id/CLI context metadata: the wire carries the native shape only.
 		const { id: _id, cliContextWindow: _cliContextWindow, ...native } = m as LhMessage;
+		// THE TOKEN CEILING (core/token-guard.ts): a tool result is cut here, on the wire only; the record keeps it whole.
+		if (role === "toolResult") {
+			const r = native as ToolResultMessage;
+			const capped = capToolResultContent(r.content as { type: string; text?: string }[]);
+			if (capped !== r.content) { out.push({ ...r, content: capped } as Message); continue; }
+		}
 		out.push(native as Message);
 		// Repair unanswered calls from completed generations, not calls in
 		// failed generations. Pi filters error/aborted assistants itself;
@@ -649,9 +724,12 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			if (assistant.stopReason === "error" || assistant.stopReason === "aborted") continue;
 			const calls = assistant.content.filter((b) => b.type === "toolCall");
 			if (calls.length === 0) continue;
-			const answered = resultIdsFrom(messages.slice(i + 1));
+			// Only results directly after the call answer it on the wire; one that comes after later turns is a late answer.
+			const answered = resultIdsFrom(adjacentResults(messages, i));
+			const later = resultIdsFrom(messages.slice(i + 1));
 			for (const call of calls) {
 				if (answered.has(call.id)) continue;
+				if (later.has(call.id)) lateIds.add(call.id);
 				out.push({
 					role: "toolResult",
 					toolCallId: call.id,
@@ -688,6 +766,10 @@ export function pendingQuestionOf(messages: readonly LhMessage[]): PendingQuesti
 	// from client authority, leaving persisted/server result policy intact.
 	const question = questionCallsOf(messages.filter(message => !isLiveQuestionPlaceholder(message))).find(call => call.status === "answerable");
 	if (!question) return null;
+	// The learner typed in the composer after the card was posed: the tutor took that as the answer and moved
+	// on, so the card is no longer asked (client dock only; the server stays tolerant of a late answer).
+	const at = messages.findIndex(message => message.id === question.messageId);
+	if (at >= 0 && messages.slice(at + 1).some(message => message.role === "user")) return null;
 	let occurrences = 0;
 	for (const message of messages) {
 		// A streamed c_ assistant can temporarily coexist with its saved
@@ -718,13 +800,16 @@ export interface QuestionCall extends Omit<PendingQuestion, "key"> {
 	status: "streaming" | "answerable" | "malformed" | "failed";
 }
 
-/** Newest native assistant only; siblings remain in call order. No result
+/** The newest assistant message that asked a question; siblings remain in call order. No result
  * alone is NOT proof of a posed question: failed generations never execute
- * their calls, and older records can contain truncated/unvalidated inputs. */
+ * their calls, and older records can contain truncated/unvalidated inputs.
+ * An unanswered question stays pending until it is answered or a newer question supersedes it: a later message without a
+ * question (a background wake, a resend, a reply that came back empty) never drops the card (F-D-05). */
 export function questionCallsOf(messages: readonly LhMessage[]): QuestionCall[] {
 	for (let mi = messages.length - 1; mi >= 0; mi--) {
 		const assistant = messages[mi]!;
 		if (assistant.role !== "assistant") continue;
+		if (!assistant.content.some((b) => b.type === "toolCall" && (QUESTION_TOOLS as readonly string[]).includes(b.name))) continue;
 		const answered = resultIdsFrom(messages.slice(mi + 1));
 		const calls: QuestionCall[] = [];
 		for (const [contentIndex, block] of assistant.content.entries()) {
@@ -847,7 +932,8 @@ export function nativeInputCause(message: AgentMessage, history: readonly AgentM
 	if (message.role === "custom") {
 		if (["probe-handoff", "subagent-steer", "subagent-abort"].includes(message.customType)) return "automatic";
 		if (["practice-thinking", "practice-next"].includes(message.customType)) return "learner";
-		return ["graph-context", "plan-block", "problem-dismissed", "compaction"].includes(message.customType) ? "neutral" : "unrecognizable";
+		// A reply nudge continues the learner's own turn (it is not a new cause).
+		return ["graph-context", "plan-block", "problem-dismissed", "compaction", "reply-nudge"].includes(message.customType) ? "neutral" : "unrecognizable";
 	}
 	if (message.role === "toolResult") {
 		if (message.isError && (message.details as { questionRecovery?: unknown } | null)?.questionRecovery === true) {
@@ -894,6 +980,8 @@ export function reconstructRequestCause(messages: readonly LhMessage[]): Reconst
 export function needsContinuation(messages: readonly LhMessage[]): boolean {
 	const last = messages[messages.length - 1];
 	if (!last || (last as { role?: string }).role !== "toolResult") return false;
+	// A new folder session waits for the learner's opening message.
+	if (isFolderEntryMessage(last as never)) return false;
 	// The trailing results batch (contiguous by construction — the agent
 	// appends its batch; the question gate keeps a quiz call and its
 	// learner answer adjacent).
@@ -929,9 +1017,27 @@ export function needsContinuation(messages: readonly LhMessage[]): boolean {
 		(m) => m.toolName === PRACTICE_PROBLEM_TOOL && !m.isError && m.details == null,
 	);
 	if (posedProblem) return false;
+	// A successful start_studying ENDS the turn on purpose (terminate + endTurnAfterMove): the lesson's start is queued as its own
+	// wake. Owing a continuation here made the open client send a second, foreground run beside that wake, so the opening was
+	// taught twice (10 Nov 2026, the paper-picking chat: two openings, then a third turn).
+	if (results.some((m) => m.toolName === "start_studying" && !m.isError)) return false;
 	const answered = new Set(results.map((m) => m.toolCallId));
 	const calls = (content as Array<{ type?: string; id?: string }>).filter(
 		(b) => b.type === "toolCall" && typeof b.id === "string",
 	);
 	return calls.length > 0 && calls.every((b) => answered.has(b.id!));
+}
+
+/** What the learner asked for, as the probe recorded it. */
+export function probeTargetFormat(messages: readonly LhMessage[]): string | undefined {
+	for (const m of messages) {
+		if (m.role !== "assistant") continue;
+		for (const p of m.content) {
+			if (p.type === "toolCall" && p.name === "probe_done") {
+				const format = (p.arguments as { assessment?: { target?: { format?: string } } }).assessment?.target?.format;
+				if (format) return format;
+			}
+		}
+	}
+	return undefined;
 }

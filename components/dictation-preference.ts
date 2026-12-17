@@ -6,6 +6,7 @@ import {
 	type DictationLanguage, type UserSettings,
 } from "@/src/core";
 import { notifySettingsSaved, onSettingsSaved } from "@/components/settings-signal";
+import { dedupedFetch } from "@/lib/dedupe-fetch";
 
 const INITIAL = { language: undefined as DictationLanguage | undefined, saving: false, error: null as string | null };
 
@@ -104,7 +105,7 @@ export function createDictationLanguageStore(request: typeof fetch, saved: () =>
 }
 
 let announcingSave = false;
-const store = createDictationLanguageStore((...args) => fetch(...args), () => {
+const store = createDictationLanguageStore((url, init) => dedupedFetch(String(url), { ...init, shareMs: 0 }), () => {
 	// All our readers already received the confirmed PUT response. Keep the
 	// repo's notification contract without depending on a redundant GET.
 	announcingSave = true;
@@ -117,7 +118,7 @@ function subscribe(listener: () => void) {
 	const off = store.subscribe(listener);
 	if (readers++ === 0) {
 		stopSignals = onSettingsSaved((section) => {
-			if (section === "dictation" && !announcingSave) void store.load(true).catch(() => {});
+			if (section === "dictation" && !announcingSave) void store.load(true).catch(() => {}); // the store records its own failure; the dictation controls render it
 		});
 		// A confirmed preference lives for the window, not the page. Navigation
 		// and reopening Settings must not add a new network failure point.

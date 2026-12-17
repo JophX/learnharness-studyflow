@@ -2,8 +2,22 @@ import { clearOpeningPrompt, OPENING_PROMPT_FAILURE, stashOpeningPrompt } from "
 
 interface SessionCreation {
 	title: string;
-	kind?: "practice";
+	kind?: "practice" | "companion";
 	graphContext?: { propositions: readonly { id: string; name: string; statement: string }[] };
+	/** The folder slug this session starts in. */
+	folder?: string;
+	/** The folder's lesson this session teaches. */
+	lesson?: string;
+	/** The session's title, when the opening message should not be it. */
+	displayTitle?: string;
+	/** A course-design session, on Opus. */
+	planner?: boolean;
+	/** A mixed review across every subject. */
+	review?: boolean;
+	/** What the session is for; "course-probe" opens the course entry probe in the folder; "reexam" studies the parts not passed for a later sitting. */
+	purpose?: "course-probe" | "reexam";
+	/** The StudyFlow work the session is opened for (the session brief reads it). */
+	studyflow?: { course?: string; taskId?: string; blockId?: string };
 }
 
 /** Per source-composer instance. Retain a successful creation if storage

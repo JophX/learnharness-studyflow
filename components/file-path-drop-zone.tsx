@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { FileSymlinkIcon, XIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { appendToPrimaryInput } from "@/components/dictation";
+import { filesFromDrop, uploadToChat } from "@/components/upload-files";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
 
 export const BROWSER_NOTICE = "Local file paths can only be attached in the desktop app. You can paste a full path instead.";
@@ -60,7 +61,15 @@ export function FilePathDropZone({ children, className }: { children: React.Reac
 				event.stopPropagation();
 				clearDrag();
 				const resolve = window.lh?.getPathForFile;
-				if (!resolve) { setNotice(BROWSER_NOTICE); return; }
+				if (!resolve) {
+					// A plain browser has no local paths: a real upload into the session's folder library.
+					setNotice("Uploading…");
+					void filesFromDrop(event.dataTransfer).then(uploadToChat).then(({ notice: n, draft }) => {
+						if (draft) appendToPrimaryInput(draft);
+						setNotice(n);
+					}).catch(() => setNotice("The files could not be added. Drop them again, or add them on the course folder page with Add files."));
+					return;
+				}
 				// Inspect only the dropped item's type, never traverse its entries.
 				// Positively known directories get a durable trailing separator.
 				const entries = Array.from(event.dataTransfer.items).filter((item) => item.kind === "file");
@@ -96,7 +105,7 @@ export function FilePathDropZone({ children, className }: { children: React.Reac
 				<div data-testid="file-path-drop-indicator" className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/85 p-6 text-center backdrop-blur-sm">
 					<div className="flex max-w-md flex-col items-center gap-3">
 						<FileSymlinkIcon className="size-8 text-primary" aria-hidden />
-						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Drop to attach file paths" : BROWSER_NOTICE}</span>
+						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Drop to attach file paths" : "Drop to add to this course folder"}</span>
 					</div>
 				</div>
 			)}

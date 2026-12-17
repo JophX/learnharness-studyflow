@@ -1,14 +1,18 @@
 "use client";
 
+import { TopicTag } from "@/components/course-check-map";
 import { useState } from "react";
-import { ConfidenceRail } from "@/components/confidence-rail";
 import { GlyphMark } from "@/components/ui/glyph-mark";
 import { ThinkingBlock } from "@/components/thinking-block";
 import { PathText } from "@/components/file-path-chip";
 import { cn } from "@/lib/utils";
+import { ReadAloudButton } from "@/components/read-aloud";
+import { feedbackSpeech } from "@/lib/auto-read";
 import { ToolContentResponse } from "@/components/ai-elements/message";
+import { QuestionFigure } from "@/components/question-forms";
 import type { QuestionAnswerData } from "@/src/core";
-import { answerForPresentation, parseAskInput, parseQuizInput } from "@/src/core";
+import { answerEarned } from "@/src/core/answer-request";
+import { answerForPresentation, confidenceWord, parseAskInput, parseExplainInput, parseQuizInput } from "@/src/core";
 
 /**
  * Static rendering of an answered question (tool part in `output-available`).
@@ -20,7 +24,7 @@ import { answerForPresentation, parseAskInput, parseQuizInput } from "@/src/core
  * client — the card reveals his answer, the committed correct answer, and
  * the explanation, with NO verdict chips (owner ruling 2026-09-27).
  */
-export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionAnswerData; input?: unknown }) {
+export function AnsweredCard({ answer: savedAnswer, input, askRun, topic }: { answer: QuestionAnswerData; input?: unknown; askRun?: number; /** The course check: the question's course topic in plain words. */ topic?: string }) {
 	const answer = answerForPresentation(savedAnswer, input);
 	const [whyOpen, setWhyOpen] = useState(false); // the tucked explanation (predictions, owner 2026-10-03)
 	if (answer.dismissed) {
@@ -42,7 +46,10 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 	// snapshot (what the model sees, compactAnswerForModel) is untouched;
 	// any parse failure or absent input renders exactly the older card.
 	const askInput = answer.kind === "ask" ? parseAskInput(input) : undefined;
-	const parsedDetails = askInput?.details ?? (answer.kind === "quiz" ? parseQuizInput(input)?.details : undefined);
+	const explainInput = answer.kind === "explain" ? parseExplainInput(input) : undefined;
+	const parsedDetails = askInput?.details ?? (answer.kind === "quiz" ? parseQuizInput(input)?.details : explainInput?.details);
+	// The question's own picture stays with it after the answer, for a choice and for their own words alike.
+	const figure = answer.kind === "quiz" ? parseQuizInput(input)?.figure : explainInput?.figure;
 	const descByIndex = new Map((askInput?.options ?? []).map((o, i) => [i + 1, o.description]));
 
 	return (
@@ -68,7 +75,7 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 			    cards label Probe/Recall — the phase boundary visible in the
 			    transcript. No `tool` on old records: kind labels as before. */}
 				{answer.tool === "probe"
-					? "Probe"
+					? "Check"
 					: answer.tool === "recall"
 						? "Recall"
 						: isQuiz
@@ -78,6 +85,7 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 									: isExplain
 										? "Explain"
 											: "Question"}
+				<TopicTag topic={topic} />
 				{isQuiz &&
 					(answer.dontKnow ? (
 						<span className="rounded bg-muted px-1.5 py-0.5">didn't know</span>
@@ -86,6 +94,11 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 					) : (
 						<span className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500">incorrect</span>
 					))}
+				{isQuiz && !answer.dontKnow && (
+					<span className="ml-auto normal-case">
+						<ReadAloudButton lang="auto" label="Read the feedback" chunks={[{ id: "feedback", text: feedbackSpeech({ correct: answer.correct, explanation: answer.explanation }) || "No feedback." }]} />
+					</span>
+				)}
 			</div>
 			<div className="mb-3 font-medium">
 				<ToolContentResponse>{answer.questionText}</ToolContentResponse>
@@ -98,7 +111,11 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 				</div>
 			)}
 
-			{((answer.options?.length ?? 0) > 0 || answer.other) && (
+			{figure && <QuestionFigure svg={figure} />}
+
+			{answer.form === "order" && <OrderReveal answer={answer} />}
+
+			{answer.form !== "order" && ((answer.options?.length ?? 0) > 0 || answer.other) && (
 				<div className="flex flex-col gap-1.5 text-sm">
 					{answer.options?.map((opt) => {
 						const sel = selectedIdx.has(opt.index);
@@ -162,19 +179,10 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 
 			{answer.text && <div className="lh-prose mt-2 whitespace-pre-wrap">“<PathText text={answer.text} />”</div>}
 
-			{/* The confidence record (owner round 6): the slider's rail, disc
-			    removed — the missing handle itself says "this is a record, not a
-			    control". Same paint, same ticks, same ramp, same % read-out as the
-			    live dock. Quiz answers only, and only when a confidence exists:
-			    "I don't know" sent none (its slider was grayed out), explain and
-			    ask never had one, and records from before the feature carry no
-			    field — nothing to show, nothing rendered. */}
+			{/* The confidence record, in the same plain words the dock offers. Only when one was given. */}
 			{isQuiz && answer.confidence != null && (
-				<div className="mt-3 flex items-center gap-3" data-testid="answered-confidence">
-					<ConfidenceRail value={answer.confidence} className="min-w-0 flex-1" />
-					<span className="w-9 shrink-0 text-right font-mono text-sm tabular-nums text-muted-foreground">
-						{answer.confidence}%
-					</span>
+				<div className="mt-3 text-sm text-muted-foreground" data-testid="answered-confidence">
+					You said: {confidenceWord(answer.confidence)}
 				</div>
 			)}
 			{answer.dontKnow && isQuiz && (
@@ -221,10 +229,11 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 				</div>
 			)}
 
-			{/* The explain reveal (owner ruling 2026-09-27): the committed answer
+			{/* Shown only on the SECOND consecutive ask for the answer, an "I don't know" counting as an ask (7 Nov 2026 ruling; the same run the prose gate counts: askRunsByCall / askStreak). A first attempt or first ask never gets the card.
+			    The explain reveal (owner ruling 2026-09-27): the committed answer
 			    — one field, reasoning included — shown on submit; no verdict,
 			    the model's next reply IS the grading. */}
-			{isExplain && answer.committed && (
+			{isExplain && answer.committed && answerEarned(askRun) && (
 				<div className="mt-3 rounded-lg bg-muted py-2 text-sm text-muted-foreground">
 					<span className="font-medium text-foreground">The answer: </span>
 					<ToolContentResponse className="inline [&>p:first-child]:inline [&>p:first-child]:m-0">{answer.committed}</ToolContentResponse>
@@ -232,5 +241,42 @@ export function AnsweredCard({ answer: savedAnswer, input }: { answer: QuestionA
 			)}
 		</div>
 		</>
+	);
+}
+
+/** The order form's reveal: the right sequence, each row marked where the learner had put it. Rows in place get the check; the others say where they went. */
+function OrderReveal({ answer }: { answer: QuestionAnswerData }) {
+	const labelOf = new Map((answer.options ?? []).map((o) => [o.index, o.label]));
+	const want = answer.correctIndices ?? [];
+	const placed = new Map(answer.answers.map((a, pos) => [a.index, pos]));
+	const n = want.length;
+	return (
+		<div data-testid="order-reveal" className="flex flex-col gap-1.5 text-sm">
+			{!answer.dontKnow && answer.score !== undefined && (
+				<div className="mb-0.5 text-xs text-muted-foreground" data-testid="order-score">
+					{Math.round(answer.score * n)} of {n} in order
+				</div>
+			)}
+			{want.map((idx, pos) => {
+				const at = placed.get(idx);
+				const inPlace = at === pos;
+				return (
+					<div
+						key={idx}
+						data-inplace={inPlace}
+						className={cn(
+							"flex items-center gap-2 rounded-lg border px-3 py-1.5",
+							answer.dontKnow ? "border-border" : inPlace ? "border-green-500/60 bg-green-500/10" : "border-red-500/50 bg-red-500/10",
+						)}
+					>
+						<span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{pos + 1}</span>
+						<span className="min-w-0 flex-1">
+							<ToolContentResponse>{labelOf.get(idx) ?? ""}</ToolContentResponse>
+						</span>
+						{!answer.dontKnow && !inPlace && at !== undefined && <span className="shrink-0 text-xs text-muted-foreground">you put it {at + 1}</span>}
+					</div>
+				);
+			})}
+		</div>
 	);
 }

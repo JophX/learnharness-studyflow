@@ -64,7 +64,7 @@ export const promptOverrides: PromptOverrideStore = {
 	readOverride(segmentPath: string): string | null {
 		if (!isValidSegmentPath(segmentPath)) return null;
 		try {
-			return fs.readFileSync(overrideFileFor(segmentPath), "utf-8");
+			return fs.readFileSync(overrideFileFor(segmentPath), "utf-8").replace(/\r\n/g, "\n");
 		} catch {
 			return null;
 		}

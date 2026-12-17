@@ -11,6 +11,7 @@ import {
 } from "../core/graph-deletion.ts";
 import { extractionStatuses } from "../agent/subagents/extraction.ts";
 import { stores } from "./stores.ts";
+import { graphLevels } from "./learner-model.ts";
 import { callCost } from "./pricing.ts";
 
 /**
@@ -22,7 +23,10 @@ import { callCost } from "./pricing.ts";
 export function graphView(): GraphSnapshot {
 	const organization = stores.sourceOrganizationStore.read();
 	const names = Object.fromEntries(Object.entries(organization.placements).flatMap(([id, p]) => p.name === undefined ? [] : [[id, p.name]]));
-	return graphSnapshot(stores, names);
+	const snapshot = graphSnapshot(stores, names);
+	// Node colors come from the learner model (one learner model, step 9): never a state of the graph's own.
+	try { snapshot.levels = graphLevels(); } catch { /* the graph shows without them */ }
+	return snapshot;
 }
 
 /** The graph view's cost surface (GET /api/graph/costs — the 2026-09 cost

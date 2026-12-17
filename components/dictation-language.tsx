@@ -66,7 +66,7 @@ function DictationLanguagePicker({ preference, disabled }: {
 				onKeyDown={(event) => { if (open) closeOnEscape(event); }}
 				onClick={() => {
 					setOpen((value) => !value);
-					if (language === undefined) void load().catch(() => {});
+					if (language === undefined) void load().catch(() => {}); // load() records its own failure in the store, which this component renders
 				}}
 				className="min-w-20 max-w-[65%]"
 			/>

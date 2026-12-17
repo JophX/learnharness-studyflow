@@ -78,12 +78,16 @@ test("a missing authoritative part cannot fall back to another occurrence", () =
 	assert.equal(pending(messages, projectView(messages.slice(0, 1))), null);
 });
 
-test("older questions never revive across display groups or after a text-only newest assistant", () => {
+test("a newer question supersedes an older one; a text-only newer assistant does not drop an unanswered question", () => {
 	const messages = [assistant("old", "old-q"), newUserMessage("another turn"), assistant("new", "new-q")];
 	assert.equal(pending(messages)?.toolCallId, "new-q");
 	assert.equal(pending([...messages, newAnswerResult("new-q", "quiz", {} as never)]), null);
+	// 9 Nov 2026 (F-D-05, coordinator's rule): an unanswered question stays pending until it is answered or a newer question
+	// supersedes it. A later message without a question (a wake, a resend, an empty reply) used to drop the card for good;
+	// a late answer is carried on the wire as the learner's words after an interrupted result (toLlmMessages).
 	const textOnly = { ...assistant("text"), content: [{ type: "text", text: "done" }] } as LhMessage;
-	assert.equal(pending([...messages, textOnly]), null);
+	assert.equal(pending([...messages, textOnly])?.toolCallId, "new-q");
+	assert.equal(pending([...messages, newAnswerResult("new-q", "quiz", {} as never), textOnly]), null, "an answered question never revives");
 });
 
 test("unique question keys survive live-to-persisted message stamps without resetting drafts", () => {

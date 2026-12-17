@@ -31,6 +31,7 @@ const {
 	effectiveThresholdTokens,
 	projectedContextTokens,
 } = await import("../src/server/compaction.ts");
+const compactionModule = await import("../src/server/compaction.ts");
 import type { CompactionDeps } from "../src/server/compaction.ts";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai";
 const { subscribe } = await import("../src/core/events.ts");
@@ -360,5 +361,59 @@ describe("the compaction service", () => {
 		await ensureCompacted(depsOf(chatId, 40_000), chatId);
 		assert.ok(activeCompactionOf(chatStore.getChat(chatId)!.messages));
 		assert.equal(summarizeCalls, before + 1);
+	});
+});
+
+// ── start_studying switch compaction ────────────────────────────────────────
+describe("compaction at a start_studying switch", () => {
+	const { markSwitch, SWITCH_COMPACT_MIN_TOKENS } = compactionModule;
+	const entry = () => newUserMessage("entry pair + wake");
+	it("a large old history is compacted before the wake; the new part rides after, verbatim", async () => {
+		const chat = chatStore.createChat("switch: big");
+		const old = [big("a", 20), big("b", 20), big("c", 20), newUserMessage("last old words")];
+		chatStore.saveMessages(chat.id, [...old, entry()]);
+		markSwitch(chat.id, old.length);
+		const before = summarizeCalls;
+		// threshold huge: only the switch can trigger it
+		await ensureCompacted(depsOf(chat.id, 10_000_000), chat.id);
+		assert.equal(summarizeCalls, before + 1);
+		const record = chatStore.getChat(chat.id)!;
+		const marker = activeCompactionOf(record.messages)!;
+		assert.ok(marker.content.startsWith(COMPACTED_HISTORY_HEADER));
+		const kept = record.messages.findIndex((m) => m.id === marker.details.firstKeptMessageId);
+		assert.ok(kept > 0 && kept < old.length, "cut lies inside the old history");
+		assert.equal(record.messages.at(-1), marker, "marker is appended after the entry pair");
+		assert.ok(record.messages.length === old.length + 2);
+		await ensureCompacted(depsOf(chat.id, 10_000_000), chat.id);
+		assert.equal(summarizeCalls, before + 1, "the mark is consumed once");
+	});
+	it("a small chat is not compacted", async () => {
+		const chat = chatStore.createChat("switch: small");
+		chatStore.saveMessages(chat.id, [newUserMessage("hi"), newUserMessage("there"), entry()]);
+		markSwitch(chat.id, 2);
+		const before = summarizeCalls;
+		await ensureCompacted(depsOf(chat.id, 10_000_000), chat.id);
+		assert.equal(summarizeCalls, before);
+		assert.equal(activeCompactionOf(chatStore.getChat(chat.id)!.messages), null);
+		assert.ok(SWITCH_COMPACT_MIN_TOKENS >= 10_000);
+	});
+	it("the summary call goes through the guard and lands in the ledger as compaction:switch", async () => {
+		const chat = chatStore.createChat("switch: guard");
+		const old = [big("a", 20), big("b", 20), big("c", 20), newUserMessage("last")];
+		chatStore.saveMessages(chat.id, [...old, entry()]);
+		markSwitch(chat.id, old.length);
+		const faux = createFauxCore({});
+		faux.setResponses([fauxAssistantMessage("SWITCH SUMMARY")]);
+		const { guardCalls, ledgerFile } = await import("../src/agent/call-guard.ts");
+		const { summarize: _s, ...base } = depsOf(chat.id, 10_000_000);
+		const deps: CompactionDeps = { ...base, engine: { model: faux.getModel(), streamFn: guardCalls(faux.streamSimple as never, true) } };
+		const env: Record<string, string | undefined> = process.env;
+		const original = env.NODE_ENV;
+		env.NODE_ENV = "development";
+		try { await ensureCompacted(deps, chat.id); } finally { if (original === undefined) delete env.NODE_ENV; else env.NODE_ENV = original; }
+		assert.ok(activeCompactionOf(chatStore.getChat(chat.id)!.messages)!.content.includes("SWITCH SUMMARY"));
+		await new Promise((r) => setTimeout(r, 20));
+		const lines = fs.readFileSync(ledgerFile(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+		assert.ok(lines.some((l) => l.feature === "compaction:switch"), "ledger has the call");
 	});
 });

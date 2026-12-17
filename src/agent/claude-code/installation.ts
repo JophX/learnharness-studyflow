@@ -10,7 +10,7 @@ export type ReadClaudeVersion = (binary: string) => Promise<string>;
 export const readClaudeVersion: ReadClaudeVersion = (binary) => new Promise((resolve, reject) => {
 	execFile(binary, ["--version"], {
 		cwd: tmpdir(), env: externalCliEnv(), windowsHide: true,
-		timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 4_096,
+		timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 4_096,
 	}, (error, stdout) => error ? reject(error) : resolve(stdout));
 });
 

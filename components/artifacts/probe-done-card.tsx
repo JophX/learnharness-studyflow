@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardCheckIcon } from "lucide-react";
-import { parseProbeDoneInput, type ProbeDoneResult } from "@/src/core";
+import { FOLDER_ENTRY_SUMMARY, parseProbeDoneInput, type ProbeDoneResult } from "@/src/core";
 
 /**
  * The probe conclusion card (docs/archive/probe-teach-split.md §2): renders the
@@ -32,6 +32,12 @@ export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unkn
 	// a mid-stream partial — anything that doesn't parse falls to the
 	// fallback branch. Output stays a cast: OUR execute authored it.
 	const input = parseProbeDoneInput(part.input);
+	// A session started inside a folder is born past the probe: nothing to show.
+	if (input?.assessment.summary === FOLDER_ENTRY_SUMMARY) return null;
+	// Only a conclusion the app accepted is shown (13 Nov, live: a refused probe_done drew "Probe concluded" with the
+	// tool's own refusal text in it). A refused or malformed call is the tutor's bookkeeping; a call still in flight may yet
+	// be refused, so it shows nothing until accepted.
+	if (!output || !output.ok || state === "output-error") return null;
 
 	// The assessment is the CALL's input (owner, context diet 2026-10-09):
 	// the result's echo is gone — details is {ok:true} only, and the refusal
@@ -59,6 +65,9 @@ export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unkn
 							<div className="mt-0.5 text-sm text-muted-foreground">{s.assessment}</div>
 						</div>
 					))}
+					{assessment?.target && (
+						<p className="px-1 text-sm" data-testid="probe-target">Where you want to end up: {assessment.target.words}</p>
+					)}
 					{assessment?.summary && (
 						<p className="px-1 text-sm text-muted-foreground">{assessment.summary}</p>
 					)}

@@ -1,0 +1,16 @@
+Tentamen i Reglerteknik RT1101, 2022-06-03
+
+Tid: 08.00-12.00. Hjälpmedel: formelsamling, miniräknare. Maximalt 40 poäng. Betyg 3 kräver 20 p, betyg 4 kräver 28 p och betyg 5 kräver 34 p.
+
+Uppgift 1 (10p)
+Förklara vad återkoppling är.
+(a) Vad är skillnaden mellan öppen och sluten reglering? (5p)
+(b) Ge ett exempel på en störning. (5p)
+
+Uppgift 2 (10p)
+G(s) = 2/(s + 4). Bestäm stegsvaret.
+
+Uppgift 3 (20p)
+Polynomet s^3 + 3s^2 + 2s + K är givet.
+(a) Bestäm de K som ger stabilitet med Routh-Hurwitz. (12p)
+(b) Bestäm frekvensen vid gränsen. (8p)

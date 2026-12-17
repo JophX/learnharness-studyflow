@@ -751,7 +751,13 @@ export function recoverStaleJobs(): void {
 				} else if (job.status === "running" && !job.result) {
 					// The sub-agent loop itself died with the process: re-spawn.
 					if (!s.respawn) continue;
-					stores.jobStore.updateJob(job.id, { activity: "recovering: re-running" });
+					// Re-spawn ONCE (8 Nov audit): a job that kills its process or never records a result was re-run and re-billed
+					// on every restart. A second death is a visible failure on its card, not another paid run.
+					if ((job.respawns ?? 0) >= 1) {
+						stores.jobStore.updateJob(job.id, { status: "error", error: "It stopped twice without finishing, so it was not run again.", activity: "stopped" });
+						continue;
+					}
+					stores.jobStore.updateJob(job.id, { activity: "recovering: re-running", respawns: (job.respawns ?? 0) + 1 });
 					s.respawn(job.id);
 				}
 			}

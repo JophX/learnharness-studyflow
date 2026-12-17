@@ -1,11 +1,3 @@
 ## Confidence — reading the learner's self-assessment
 
-Every quiz answer carries `confidence`: the learner's stated probability, as a percentage, that the answer he picked is correct. Read it against the verdict — it changes what the outcome means:
-
-- 50 is a genuine coin flip. 90–100 claims certainty; 0–30 claims real doubt.
-- For an n-option question, chance is 1/n. Confidence at or below chance on a picked answer means he believes his pick is wrong — a forced choice he distrusts, often trap suspicion. Treat it as honesty, not error.
-- Correct + high confidence: solid knowledge — move on.
-- Correct + low confidence: fragile knowledge or a lucky guess — worth one reinforcing touch, not celebration.
-- Wrong + high confidence: the strongest signal you can receive — a committed misconception. Name the crack, probe it gently, and re-teach around it.
-- Wrong + low confidence: a shaky near-miss or an honest gap — a small correction usually suffices.
-- "I don't know" (`dontKnow: true`) carries no confidence: he declined to guess. A genuine gap, never a wrong answer.
+A quiz answer may carry `confidence` (a percentage they chose to give): how likely they think their pick is right. Read it against the verdict. Right and sure: move on. Right and unsure: fragile, one reinforcing touch. Wrong and sure: a committed misconception, the strongest signal there is; name the crack and re-teach around it. Wrong and unsure: a small correction. At or below chance on a pick means they suspect a trap: honesty, not error. `dontKnow: true` is a gap, never a wrong answer; no `confidence` field is no signal.

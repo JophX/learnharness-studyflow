@@ -69,7 +69,7 @@ export function VisualOutputCard({
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ input: { messageId, inverted: next } }),
-		}).catch(() => {});
+		}).catch(() => {}); // best-effort: the flip is already shown; only remembering it for the next open is lost
 	};
 	const natural = result && typeof result.svg === "string" ? svgNaturalWidth(result.svg) : null;
 	if (!result || typeof result.svg !== "string") {

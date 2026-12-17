@@ -199,7 +199,7 @@ export function sourceSearchRoots(p?: string, policy: ResolvedFileAccessPolicy =
 		catch { protectedRoots++; }
 	}
 	if (protectedRoots) notices.push(`Skipped ${protectedRoots} protected allowed folder(s); sensitive-location denials cannot be overridden`);
-	if (!roots.length) throw new Error("Access denied: no accessible allowed folders. Add or repair folders in Settings → Agent → Tools → File access.");
+	if (!roots.length) throw new Error("Access denied: no accessible allowed folders. Add or repair folders in Settings → Agent → Tutor abilities → File access.");
 	return { roots, notices, multiRoot: true };
 }
 

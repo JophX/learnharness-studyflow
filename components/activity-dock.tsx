@@ -1,7 +1,8 @@
 "use client";
 
+import { dedupedFetch } from "@/lib/dedupe-fetch";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIcon, BotIcon, FileTextIcon, PenToolIcon, PlayIcon, SearchIcon, SquareIcon, WaypointsIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, ClipboardListIcon, FileTextIcon, PenToolIcon, PlayIcon, SearchIcon, SquareIcon, WaypointsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CallUsage, JobKind, JobRecord } from "@/src/core";
 import { isModelsRefusal, isProviderKeyRefusal, subscriptionLabel, subscriptionLabels } from "@/src/core";
@@ -67,17 +68,41 @@ export interface FeedExtraction {
 	startedAt: number;
 }
 
+/** A lesson plan being written (server/lesson-plan/status.ts). */
+export interface FeedPlan {
+	id: string;
+	course: string;
+	title: string;
+	mode: string;
+	phase: "waiting" | "writing" | "labs";
+	turns: number;
+	startedAt: number;
+}
+
+/** A lesson plan that ended without a runbook, with the reason in words. */
+export interface FeedPlanFailure {
+	id: string;
+	course: string;
+	title: string;
+	error: string;
+	at: number;
+}
+
 export interface ActivityFeed {
 	jobs: FeedJob[];
 	extractions: FeedExtraction[];
+	/** Absent on older payloads. */
+	plans?: FeedPlan[];
+	planFailures?: FeedPlanFailure[];
 }
 
 const EMPTY_FEED: ActivityFeed = { jobs: [], extractions: [] };
 
 // ─── The activity feed (composition root: the root layout) ───────────────────
 
-const ActivityContext = createContext<{ feed: ActivityFeed; refresh: () => void }>({
+const ActivityContext = createContext<{ feed: ActivityFeed; refresh: () => void; loaded: boolean }>({
 	feed: EMPTY_FEED,
+	loaded: false,
 	refresh: () => {},
 });
 
@@ -95,6 +120,8 @@ const ActivityContext = createContext<{ feed: ActivityFeed; refresh: () => void 
  */
 export function ActivityProvider({ children }: { children: React.ReactNode }) {
 	const [feed, setFeed] = useState<ActivityFeed>(EMPTY_FEED);
+	// "Nothing running" is only true once the feed has been read at least once.
+	const [loaded, setLoaded] = useState(false);
 	const [nonce, setNonce] = useState(0);
 	const refresh = useCallback(() => setNonce((n) => n + 1), []);
 	const refreshRef = useRef(refresh);
@@ -105,11 +132,11 @@ export function ActivityProvider({ children }: { children: React.ReactNode }) {
 		let alive = true;
 		void (async () => {
 			try {
-				const res = await fetch("/api/activity");
+				const res = await dedupedFetch("/api/activity", { shareMs: nonce > 0 ? 0 : undefined });
 				if (res.ok) {
 					const data = (await res.json()) as Partial<ActivityFeed>;
 					if (alive)
-						setFeed({ jobs: data.jobs ?? [], extractions: data.extractions ?? [] });
+						{ setFeed({ jobs: data.jobs ?? [], extractions: data.extractions ?? [], plans: data.plans ?? [], planFailures: data.planFailures ?? [] }); setLoaded(true); }
 				}
 			} catch {
 				// transport blip: keep the last feed, announce again next event
@@ -151,7 +178,7 @@ export function ActivityProvider({ children }: { children: React.ReactNode }) {
 		[],
 	);
 
-	return <ActivityContext.Provider value={{ feed, refresh }}>{children}</ActivityContext.Provider>;
+	return <ActivityContext.Provider value={{ feed, refresh, loaded }}>{children}</ActivityContext.Provider>;
 }
 
 /** The activity feed seam for the rest of the shell: the dock's data +
@@ -169,7 +196,7 @@ export interface ActivityBlob {
 	/** job.id, or the extraction job's row id (source id, or "src#i" for
 	 *  chunk jobs — unique per row, per-chunk jobs owner 2026-09-28). */
 	id: string;
-	process: "job" | "extraction";
+	process: "job" | "extraction" | "plan";
 	/** Sub-agent kind for jobs (extraction blobs have none). */
 	jobKind?: JobKind;
 	/** Extraction phase (extracting/auditing/merging/embedding); jobs carry none. */
@@ -252,6 +279,8 @@ export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
 			activity: "",
 		});
 	}
+	// A lesson plan being written is the engine's own work ("writing the lesson plan, step 11"): nothing the learner can act on, so it is not shown.
+	// Only a FAILED plan is (planFailures below), because that costs them something.
 	blobs.sort((a, b) => a.startedAt - b.startedAt);
 	return blobs;
 }
@@ -343,17 +372,30 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 	// sidebar's own edge line, the header matches the "Sessions" label, the
 	// rows match the session rows' hover. Empty means empty: the header sits
 	// alone (the cost span is population, not decoration).
+	// Quiet when idle: the section exists only while something runs.
+	const failures = feed.planFailures ?? [];
+	if (blobs.length === 0 && failures.length === 0) return null;
 	return (
 		<section data-testid="activity-section" className="border-t border-border px-3 pb-3 pt-2">
-			<div className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
+			<div className="mb-1 flex items-center gap-1.5 lh-label">
 				<ActivityIcon className="size-3" />
-				Background agents
+				Working for you
 				{blobs.length > 0 && (
 					<span className="ml-auto tabular-nums" data-testid="activity-total-cost" title="Total running cost (inferred)">
 						{planCostLabel(totalCost, subscriptionLabels(blobs.map((blob) => blob.model)))}
 				</span>
 				)}
 			</div>
+			{failures.length > 0 && (
+				<div className="mb-1 flex flex-col gap-1" data-testid="activity-plan-failures">
+					{failures.map((f) => (
+						<div key={f.id} role="alert" className="rounded-lg bg-destructive/10 px-2 py-1.5 text-xs">
+							<span className="block truncate font-medium text-card-foreground" title={f.title}>No lesson plan: {f.title}</span>
+							<span className="block break-words text-muted-foreground">{f.error}</span>
+						</div>
+					))}
+				</div>
+			)}
 			{blobs.length > 0 && (
 				<div className="flex max-h-[40dvh] flex-col gap-1 overflow-y-auto">
 					{blobs.map((blob) => (
@@ -389,9 +431,11 @@ function ActivityBlobRow({
 	abortState: AbortState | undefined;
 	onAbort: () => void;
 }) {
-	const Icon = blob.process === "extraction" ? WaypointsIcon : (blob.jobKind && KIND_ICON[blob.jobKind]) || BotIcon;
+	const Icon = blob.process === "extraction" ? WaypointsIcon : blob.process === "plan" ? ClipboardListIcon : (blob.jobKind && KIND_ICON[blob.jobKind]) || BotIcon;
 	const label =
-		blob.process === "extraction"
+		blob.process === "plan"
+			? "Lesson planner"
+			: blob.process === "extraction"
 			? `Extraction — ${blob.phase ?? "running"}`
 			: blob.jobKind === "research"
 				? "Researcher"
@@ -411,7 +455,7 @@ function ActivityBlobRow({
 				type="button"
 				onClick={onToggleDetail}
 				aria-expanded={detailOpen}
-				className="flex w-full items-center gap-2 pr-7 text-left"
+				className={cn("flex w-full items-center gap-2 text-left", blob.process !== "plan" && "pr-7")}
 			>
 				<Icon className="size-3.5 shrink-0 text-muted-foreground" />
 				<span className="min-w-0 flex-1">
@@ -432,17 +476,19 @@ function ActivityBlobRow({
 			{/* The explicit END always on the blob's face (SCOPE) — the popover
 			    is for DETAIL, not the control. A failed abort locks the button and
 			    says why; a succeeded one just makes the blob vanish on refresh. */}
+			{blob.process !== "plan" && (
 			<button
-				type="button"
-				data-testid="activity-abort"
-				onClick={onAbort}
-				disabled={abortState !== undefined}
-				title={abortState === "failed" ? "Abort failed — try again" : "End this background process"}
-				aria-label={`End ${label} in ${blob.title}`}
-				className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-			>
-				<SquareIcon className="size-3" />
-			</button>
+					type="button"
+					data-testid="activity-abort"
+					onClick={onAbort}
+					disabled={abortState !== undefined}
+					title={abortState === "failed" ? "Abort failed — try again" : "End this background process"}
+					aria-label={`End ${label} in ${blob.title}`}
+					className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+				>
+					<SquareIcon className="size-3" />
+				</button>
+			)}
 
 			{detailOpen && (
 				<div
@@ -487,9 +533,11 @@ function ActivityBlobRow({
 								<span className="tabular-nums text-card-foreground">{blob.steps}</span>
 							</div>
 						)}
-						<a href={`/chat/${blob.chatId}`} className="text-primary hover:underline">
-							Open session →
-						</a>
+						{blob.chatId && (
+							<a href={`/chat/${blob.chatId}`} className="text-primary hover:underline">
+								Open session →
+							</a>
+						)}
 					</div>
 					<div className="mt-2 text-muted-foreground/80">
 					{abortState === "failed" && "Abort failed — try again"}

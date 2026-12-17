@@ -1,0 +1,11 @@
+Tentamen i Reglerteknik RT1101, 2020-01-10
+
+Hjälpmedel: formelsamling. Motivera alla svar.
+
+1. Begrepp.
+a) Förklara skillnaden mellan P- och PI-reglering. 4p
+b) Vad är integratoruppvridning och hur motverkas den? 6p
+
+2. Stabilitet.
+a) Är ett system med polerna -1 och -2 +/- 3j stabilt? 5p
+b) Bestäm polerna för s^2 + 2s + 5. 5p

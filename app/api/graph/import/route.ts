@@ -1,11 +1,13 @@
 /**
  * POST /api/graph/import — the format-agnostic front door's transport
  * (vision §1, 2026-09-13): raw personal-notes files in, one extraction run
- * per file through the SAME pipeline the sessions use. Multipart form data
- * (field "files", any text format — the extractor is format-agnostic); the
- * pipeline mints a deterministic source id per file path, persists the
- * source record (the file's provenance + the run's usage), and runs
- * extractor → auditor → merger over the raw text.
+ * per file through the SAME pipeline the sessions use. The files arrive the
+ * way every upload does (6 Nov 2026): the browser sends each file in chunks to
+ * /api/library/upload (purpose "notes"), which stages it on disk, and this
+ * route gets JSON {uploads: [{id, path}]}. There is no size limit; a file is
+ * read from disk when its run starts. The pipeline mints a deterministic source
+ * id per file path, persists the source record (the file's provenance + the
+ * run's usage), and runs extractor → auditor → merger over the raw text.
  *
  * A PDF (spotted by its %PDF- header, not its name) is converted to
  * Markdown first. A PDF with nothing to extract is refused before any
@@ -17,8 +19,10 @@
  * healthy. The dock's chips + graph refetch track progress live through
  * /api/graph/status, as with session runs.
  */
+import * as fs from "node:fs";
 import { convertPdf, extraction, joinPages, NotesImportError, sourceDirectory } from "@/src/server";
-import { MAX_IMPORT_BODY_BYTES, MAX_IMPORT_BYTES, validNotesPath } from "@/lib/notes-import-limits.ts";
+import { discardStaged, takeStaged, UploadError } from "@/src/server/uploads";
+import { validNotesPath } from "@/lib/notes-import-limits.ts";
 import {
 	emit,
 	ModelsNotConfiguredError,
@@ -48,97 +52,51 @@ interface ImportResult {
 	notice?: string;
 }
 
-const MAX_PDF_PAGES = 1000;
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
 
 type NotesFile = { kind: "notes"; text: string; notice?: string } | { kind: "refused"; error: string };
 
-/** A PDF becomes page-marked Markdown; any other file is read as text, as before. */
-async function readNotesFile(file: File): Promise<NotesFile> {
-	const bytes = new Uint8Array(await file.arrayBuffer());
+/** A PDF becomes page-marked Markdown; any other file is read as text, as before. No page limit: the pages are read one after another. */
+async function readNotesFile(file: string): Promise<NotesFile> {
+	const bytes = new Uint8Array(await fs.promises.readFile(file));
 	if (!PDF_MAGIC.every((byte, i) => bytes[i] === byte)) return { kind: "notes", text: new TextDecoder().decode(bytes) };
-	const pdf = await convertPdf(bytes, MAX_PDF_PAGES);
+	const pdf = await convertPdf(bytes);
 	switch (pdf.kind) {
 		case "unreadable":
-			return { kind: "refused", error: "Could not open this PDF." };
-		case "too-long":
-			return { kind: "refused", error: "Too long. Max 1,000 pages." };
+			return { kind: "refused", error: "Could not open this PDF: it is damaged or password-protected. Save an unprotected copy (print to PDF) and import that." };
 		case "converted": {
 			const text = joinPages(pdf.pages);
-			if (!text) return { kind: "refused", error: "OCR not supported yet." };
+			if (!text) return { kind: "refused", error: "This PDF is a scan with no text. Add it to a course folder with Add files; there \"Read scanned pages\" has Claude read it." };
 			const skipped = pdf.pages.filter((page) => page.kind === "image-only").length;
-			const omission = skipped > 0 ? ` Skipped ${skipped} image-only ${skipped === 1 ? "page" : "pages"}; OCR is not supported.` : "";
+			const omission = skipped > 0 ? ` Skipped ${skipped} image-only ${skipped === 1 ? "page" : "pages"}. To have Claude read them, add the PDF to a course folder.` : "";
 			return { kind: "notes", text, notice: `Scanned pages may have errors.${omission}` };
 		}
 	}
 }
 
-class ImportBodyLimitError extends Error {}
-
-/** Bound actual body bytes before multipart parsing, including requests without
- * a trustworthy Content-Length. Next's proxy may truncate first; parsing that
- * incomplete body is a separate, handled refusal, never a partial import. */
-async function readImportForm(request: Request): Promise<FormData> {
-	if (Number(request.headers.get("content-length")) > MAX_IMPORT_BODY_BYTES) {
-		void request.body?.cancel().catch(() => undefined);
-		throw new ImportBodyLimitError();
-	}
-	const reader = request.body?.getReader();
-	if (!reader) throw new SyntaxError("Missing import body");
-	const chunks: Uint8Array[] = [];
-	let bytes = 0;
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			bytes += value.byteLength;
-			if (bytes > MAX_IMPORT_BODY_BYTES) throw new ImportBodyLimitError();
-			chunks.push(value);
-		}
-		const body = new Uint8Array(bytes);
-		let offset = 0;
-		for (const chunk of chunks) {
-			body.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-		return await new Response(body, { headers: { "Content-Type": request.headers.get("content-type") ?? "" } }).formData();
-	} finally {
-		// Do not wait for a tee's other consumer to finish before refusing an upload.
-		void reader.cancel().catch(() => undefined);
-		reader.releaseLock();
-	}
-}
-
 export async function POST(request: Request) {
-	let form: FormData;
+	const body = (await request.json().catch(() => null)) as { uploads?: unknown } | null;
+	const uploads = Array.isArray(body?.uploads) ? body.uploads as { id?: unknown; path?: unknown }[] : [];
+	if (uploads.length === 0) {
+		return Response.json({ results: [] as ImportResult[], error: "No file arrived. Choose one or more files and import again." }, { status: 400 });
+	}
+	// Every upload must be complete and its path safe before any conversion, metadata write, or model call.
+	const files: { file: string; path: string; id: string }[] = [];
 	try {
-		form = await readImportForm(request);
+		for (const u of uploads) {
+			if (typeof u.id !== "string" || typeof u.path !== "string") throw new UploadError("The file names did not come through. Choose the files and import again.", 400);
+			const staged = takeStaged(u.id);
+			if (!validNotesPath(u.path, u.path.split("/").at(-1)!)) throw new UploadError("A file has a name or folder path the app cannot accept (it points outside the folder). Rename it or choose the files again.", 400);
+			files.push({ file: staged.file, path: u.path, id: u.id });
+		}
 	} catch (err) {
-		const oversized = err instanceof ImportBodyLimitError;
-		return Response.json({ results: [] as ImportResult[], error: oversized
-			? "Import request is too large. Select fewer files."
-			: "Could not read the upload. It may be incomplete; please select the files again." }, { status: oversized ? 413 : 400 });
-	}
-	const files = form.getAll("files").filter((f): f is File => f instanceof File);
-	if (files.reduce((total, file) => total + file.size, 0) > MAX_IMPORT_BYTES) {
-		return Response.json({ results: [] as ImportResult[], error: "Too big. Max 25 MB." }, { status: 413 });
-	}
-	if (files.length === 0) {
-		return Response.json({ results: [] as ImportResult[], error: "no files" }, { status: 400 });
+		for (const u of uploads) if (typeof u.id === "string") discardStaged(u.id);
+		const status = err instanceof UploadError ? err.status : 400;
+		return Response.json({ results: [], error: err instanceof UploadError ? err.message : "Could not read the upload. Select the files again." }, { status });
 	}
 
-	// PR198: folder-relative identity, matched to either browser filename form.
-	// Validate every path before conversions, metadata writes, or model calls.
-	const suppliedPaths = form.getAll("paths");
-	if (suppliedPaths.length > 0 && (suppliedPaths.length !== files.length || suppliedPaths.some((p) => typeof p !== "string"))) {
-		return Response.json({ results: [], error: "Invalid import paths" }, { status: 400 });
-	}
-	const paths = suppliedPaths.length > 0 ? suppliedPaths as string[] : files.map((f) => f.name);
-	if (files.some((file, i) => !validNotesPath(paths[i]!, file.name))) {
-		return Response.json({ results: [], error: "Import contains an unsafe or mismatched relative path" }, { status: 400 });
-	}
 	const results: ImportResult[] = [];
-	const queue = files.map((file, requestIndex) => ({ file, requestIndex, filePath: paths[requestIndex]! }));
+	const queue = files.map((file, requestIndex) => ({ file: file.file, id: file.id, requestIndex, filePath: file.path }));
 	const workers = Array.from({ length: Math.min(3, files.length) }, async () => {
 		for (;;) {
 			const next = queue.shift();
@@ -166,7 +124,7 @@ export async function POST(request: Request) {
 						...(err instanceof NotesImportError ? { stats: err.partialStats } : {}),
 						error: err instanceof Error ? err.message : String(err) });
 				}
-			} finally { emit("sources-changed", {}); }
+			} finally { discardStaged(next.id); emit("sources-changed", {}); }
 		}
 	});
 	await Promise.all(workers);

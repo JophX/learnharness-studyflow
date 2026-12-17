@@ -14,7 +14,7 @@ in-app cheat sheet. See [Getting started](getting-started.md) for setup.
 | Cycle thinking level | Shift+Tab |
 | Toggle sessions sidebar | Mod+B |
 | Search sessions | Mod+Shift+F |
-| Graph view | Mod+G |
+| Concepts map | Mod+G |
 | New session | Mod+N |
 | Rename current session | F2 |
 | Toggle all your thinking in the session | Mod+T |

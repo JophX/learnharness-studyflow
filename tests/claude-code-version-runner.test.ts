@@ -38,11 +38,11 @@ test("production version runner bounds stdout", { skip: unsupportedShebang }, as
 	await assert.rejects(readClaudeVersion(binary), (error: NodeJS.ErrnoException) => error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER");
 });
 
-test("production version runner times out and SIGKILLs an uncooperative fixture", { skip: unsupportedShebang, timeout: 10000 }, async (t) => {
+test("production version runner times out and SIGKILLs an uncooperative fixture", { skip: unsupportedShebang, timeout: 20000 }, async (t) => {
 	const { binary } = fixture(t, "hang");
 	const start = Date.now();
 	await assert.rejects(readClaudeVersion(binary), (error: Error & { signal?: string }) => error.signal === "SIGKILL");
-	assert(Date.now() - start < 8500, "bounded five-second timeout");
+	assert(Date.now() - start < 13000, "bounded ten-second timeout");
 	const pid = Number(readFileSync(`${binary}.pid`, "utf8"));
 	assert.throws(() => process.kill(pid, 0), /ESRCH/, "fixture no longer exists");
 });

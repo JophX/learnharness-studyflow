@@ -48,11 +48,22 @@ import { emit } from "../core/events.ts";
 import type { ChatStore } from "../core/ports.ts";
 import type { PiEngine } from "../agent/models.ts";
 import { runSubagent } from "../agent/subagents/pi-run.ts";
+import { withFeature } from "../agent/call-guard.ts";
+import { meterEntry } from "./token-meter.ts";
+
+/** A start_studying switch (bind or rebind of a chat to other work) compacts what came before once that history is bigger
+ *  than this (chars/4 over the model-facing projection, system prompt excluded). 12k: a summary costs one call of about the
+ *  history in plus ~2k out and leaves ~2k summary + the small tail below, so at 12k it saves roughly 6k tokens on every
+ *  later turn and pays for itself within about two; a lesson runs dozens of turns. Smaller chats are left alone. */
+export const SWITCH_COMPACT_MIN_TOKENS = 12_000;
+/** The verbatim tail kept across a switch (the existing cut walk, a smaller budget than the 20k default): the last
+ *  exchange or two of the old work. The old lesson's own history is exactly what the switch is shedding. */
+export const SWITCH_KEEP_RECENT_TOKENS = 4_000;
 
 /** The summarizer's system prompt — server-owned operational framing,
  *  not model-facing doctrine (buildCompactionPrompt carries the shape). */
 const SUMMARIZER_SYSTEM_PROMPT =
-	"You are the session-compaction summarizer for a tutoring agent. You receive the transcript span to summarize and write exactly the summary the instructions demand — nothing else, no preamble, no meta-commentary.";
+	"You are the session-compaction summarizer for a tutoring agent. You receive the transcript span to summarize and write exactly the summary the instructions demand: faithful to what was said, exact with identifiers, specific about what the learner holds and gets wrong. Nothing else: no preamble, no meta-commentary, no advice to the tutor beyond the current moment.";
 
 /** The one-shot summary call: zero tools, one turn, text out. The engine
  *  is the chat's own conversation engine (owner ruling: the session's
@@ -120,10 +131,12 @@ export interface CompactionDeps {
 
 interface CompactionState {
 	inFlight: Map<string, Promise<void>>;
+	/** chatId -> record length at the moment start_studying switched the chat: the next turn start compacts messages [0, at). */
+	switches: Map<string, number>;
 }
 const g = globalThis as typeof globalThis & { __lhCompaction?: CompactionState };
 function state(): CompactionState {
-	return (g.__lhCompaction ??= { inFlight: new Map() });
+	return (g.__lhCompaction ??= { inFlight: new Map(), switches: new Map() });
 }
 
 /** Is a compaction running for this chat? (The client status event's
@@ -137,6 +150,12 @@ export function compactionInFlight(chatId: string): boolean {
 export async function awaitCompaction(chatId: string): Promise<void> {
 	const running = state().inFlight.get(chatId);
 	if (running) await running;
+}
+
+/** start_studying bound or rebound the chat; `at` = how many records existed before the switch. The compaction itself runs at
+ *  the next turn start (the lesson-start wake), when the chat is idle: the turn gate in ensureCompacted consumes this. */
+export function markSwitch(chatId: string, at: number): void {
+	state().switches.set(chatId, at);
 }
 
 // ─── the effective threshold (owner ruling: min(setting, window − reserve)) ─
@@ -173,19 +192,27 @@ export function projectedContextTokens(messages: readonly LhMessage[], systemPro
  *  caller — ensureCompacted). Reads the record fresh, cuts, summarizes,
  *  appends the marker, records usage, notifies. Never throws upward
  *  past the registry cleanup. */
-async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
+async function compact(deps: CompactionDeps, chatId: string, sw?: { at: number }): Promise<void> {
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
 	const messages = record.messages;
-	const tokensBefore = projectedContextTokens(messages, deps.systemPromptTokens);
-	if (tokensBefore <= deps.thresholdTokens) return; // settled beneath while we waited
+	// A switch compacts only what came before it (messages [0, at)); the entry pair and the wake ride after, verbatim.
+	const scope = sw ? messages.slice(0, Math.min(sw.at, messages.length)) : messages;
+	if (sw) {
+		const active = activeCompactionOf(messages);
+		if (active && !scope.includes(active)) return; // a compaction since the switch already shed the old history
+	}
+	const tokensBefore = sw
+		? estimateTokens(toLlmMessages(scope as readonly AgentMessage[]) as unknown as readonly LhMessage[])
+		: projectedContextTokens(messages, deps.systemPromptTokens);
+	if (tokensBefore <= (sw ? SWITCH_COMPACT_MIN_TOKENS : deps.thresholdTokens)) return; // settled beneath while we waited
 
-	const cut = compactionCutIndex(messages);
-	if (cut <= 0 || cut >= messages.length) return; // no history can be dropped
+	const cut = compactionCutIndex(scope, sw ? SWITCH_KEEP_RECENT_TOKENS : undefined);
+	if (cut <= 0 || cut >= scope.length) return; // no history can be dropped
 
 	// The previous compaction's kept boundary (chained compactions
 	// summarize the old summary + what rode after it).
-	const previous = activeCompactionOf(messages);
+	const previous = activeCompactionOf(scope);
 	const prevKept = previous ? messages.findIndex((m) => m.id === previous.details.firstKeptMessageId) : -1;
 	// ANTI-CHURN GUARD: when the cut cannot advance past the previous
 	// kept boundary, the span is empty (or repeats it) — the kept tail
@@ -226,7 +253,7 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 	emit("compaction-changed", { chatId, running: true });
 	try {
 		const summarize = deps.summarize ?? subagentSummarizer;
-		const { summary, usage } = await summarize(prompt, deps.engine);
+		const { summary, usage } = await withFeature(sw ? "compaction:switch" : "compaction", `compaction:${chatId}`, () => summarize(prompt, deps.engine));
 		const trimmed = summary.trim();
 		if (!trimmed) return; // an empty summary is a refusal artifact — leave the record honest
 
@@ -242,7 +269,7 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 		// The money channel: the summary is a real model call on the
 		// session's own engine — its usage keys to the marker (provenance:
 		// the transcript shows the compaction divider at the marker).
-		deps.chatStore.appendTurnUsage(chatId, {
+		deps.chatStore.appendTurnUsage(chatId, meterEntry(chatId, deps.chatStore.getChat?.(chatId)?.turns, {
 			id: crypto.randomUUID(),
 			messageId: marker.id,
 			at: details.at,
@@ -257,7 +284,7 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 					reasoningTokens: usage.reasoning ?? 0,
 				},
 			],
-		});
+		}));
 		// Notify-then-fetch: the record gained the marker (the client's
 		// dividers appear) and the status event ends the send gate.
 		emit("record-changed", { chatId });
@@ -284,6 +311,17 @@ export async function ensureCompacted(deps: CompactionDeps, chatId: string): Pro
 	if (process.env.NODE_ENV === "test" && !deps.summarize) return;
 	await awaitCompaction(chatId);
 	if (deps.canStart?.() === false) return;
+	// A pending start_studying switch comes first: the lesson-start wake (the next turn) waits for the short summary of the
+	// old work, so the new lesson starts from it. Consumed once; a failed attempt is not retried (the normal threshold stays).
+	const at = state().switches.get(chatId);
+	if (at !== undefined) {
+		state().switches.delete(chatId);
+		if (!state().inFlight.has(chatId)) {
+			const run = compact(deps, chatId, { at });
+			state().inFlight.set(chatId, run);
+			try { await run; } finally { state().inFlight.delete(chatId); }
+		}
+	}
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
 	if (projectedContextTokens(record.messages, deps.systemPromptTokens) <= deps.thresholdTokens) return;

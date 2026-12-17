@@ -49,7 +49,7 @@ test("launcher uses the verified executable directly and preserves model args an
 			calls++;
 			assert.equal(path, binary);
 			assert.deepEqual(args, ["-p", "--tools", ""]);
-			assert.deepEqual(opts, { ...options, stdio: "pipe" });
+			assert.deepEqual(opts, { ...options, stdio: "pipe", windowsHide: true });
 			return child;
 		}) as typeof spawn,
 	});
@@ -64,6 +64,46 @@ test("aborting during a version check prevents model process creation", async ()
 		spawnProcess: (() => { assert.fail("must not start after abort"); }) as typeof spawn,
 	});
 	await assert.rejects(launch([], { ...options, signal: controller.signal }) as Promise<unknown>, /aborted/);
+});
+
+test("a transient version-check failure is retried once and the turn still starts", async () => {
+	const child = {} as ChildProcessWithoutNullStreams;
+	let probes = 0;
+	const launch = createClaudeLauncher({ findBinary: () => binary, retryDelayMs: 0,
+		readVersion: async () => { if (++probes === 1) throw new Error("timeout under memory pressure"); return "2.1.318 (Claude Code)"; },
+		spawnProcess: (() => child) as unknown as typeof spawn,
+	});
+	assert.equal(await launch(["-p"], options), child);
+	assert.equal(probes, 2);
+});
+
+test("two failed version checks say plainly that the message is kept", async () => {
+	let probes = 0;
+	const launch = createClaudeLauncher({ findBinary: () => binary, retryDelayMs: 0,
+		readVersion: async () => { probes++; throw new Error("timeout"); },
+		spawnProcess: (() => { assert.fail("must not start model work"); }) as typeof spawn,
+	});
+	await assert.rejects(launch(["-p"], options) as Promise<unknown>, /did not answer in time.*message is kept/);
+	assert.equal(probes, 2);
+});
+
+test("a passed version check is cached: later turns do not probe again", async () => {
+	let probes = 0;
+	const launch = createClaudeLauncher({ findBinary: () => binary, retryDelayMs: 0,
+		readVersion: async () => { probes++; if (probes > 1) throw new Error("would time out now"); return "2.1.318"; },
+		spawnProcess: (() => ({})) as unknown as typeof spawn,
+	});
+	await launch(["-p"], options);
+	await launch(["-p"], options);
+	await launch(["-p"], options);
+	assert.equal(probes, 1);
+});
+
+test("an outdated version is refused at once, without a retry", async () => {
+	let probes = 0;
+	const launch = createClaudeLauncher({ findBinary: () => binary, retryDelayMs: 0, readVersion: async () => { probes++; return "2.1.258"; } });
+	await assert.rejects(launch(["-p"], options) as Promise<unknown>, /requires an update/);
+	assert.equal(probes, 1);
 });
 
 test("missing executable is not mistaken for an unchecked version", async () => {

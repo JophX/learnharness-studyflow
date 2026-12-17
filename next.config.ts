@@ -5,18 +5,33 @@ import { MAX_IMPORT_BODY_BYTES } from "./lib/notes-import-limits.ts";
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string; homepage: string };
 
 const nextConfig: NextConfig = {
+	// scripts/build-swap.mjs builds into a staging dir (NEXT_DIST_DIR) and swaps it into .next afterwards; unset = ".next".
+	distDir: process.env.NEXT_DIST_DIR || ".next",
+	// next dev otherwise rewrites AGENTS.md; agentRules exists in Next 16.4.3 (config-schema).
+	agentRules: false,
 	// Public build metadata only; no new runtime Electron version API.
 	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage },
 	// Leave multipart headroom above the 25 MiB file allowance. This is a
 	// proxy buffer, not a rejection gate: the import route also bounds reads,
 	// validates actual file bytes and handles incomplete multipart bodies.
-	experimental: { proxyClientMaxBodySize: MAX_IMPORT_BODY_BYTES },
+	// LH_BUILD_SKIP_TSC=1: the caller already ran `tsc --noEmit` clean; skipping Next's own type-check pass saves its memory spike in a tight build window.
+	...(process.env.LH_BUILD_SKIP_TSC ? { typescript: { ignoreBuildErrors: true } } : {}),
+	experimental: {
+		proxyClientMaxBodySize: MAX_IMPORT_BODY_BYTES, // small: library uploads are 8 MB chunks (src/server/uploads.ts), so no request needs more
+		// scripts/build-guarded.mjs sets LH_BUILD_LOW_MEM: one build worker, one static-generation task, no worker threads.
+		...(process.env.LH_BUILD_LOW_MEM ? { cpus: 1, staticGenerationMaxConcurrency: 1, workerThreads: false, webpackMemoryOptimizations: true } : {}),
+	},
 	// Desktop target (Electron wrapper, 2026-09-17): standalone output = a
 	// self-contained .next/standalone/server.js the Electron shell spawns
 	// on 127.0.0.1. Harmless for plain web deploys (extra build output).
 	// The manual copies the docs require — public/ and .next/static — are
 	// done by scripts/build-server.mjs.
-	output: "standalone",
+	// Web deploys (scripts/build-guarded.mjs sets LH_NO_STANDALONE) skip it: ~4 GB with data/voice/venv traced in, unused by `next start`, and it filled C: (10 Nov).
+	...(process.env.LH_NO_STANDALONE ? {} : { output: "standalone" as const }),
+	// Browsers ask for /favicon.ico unprompted; the one icon is app/icon.svg.
+	async redirects() {
+		return [{ source: "/favicon.ico", destination: "/icon.svg", permanent: false }];
+	},
 	// SAFETY (empirically verified 2026-09-17): without this, output file
 	// tracing sweeps the repo's real data/ — chat records, graph ledgers —
 	// INTO the standalone bundle. A shipped desktop app would carry the
@@ -118,6 +133,9 @@ const nextConfig: NextConfig = {
 		"@napi-rs/canvas", // native binding — bundling breaks the .node require
 		"@silvia-odwyer/photon-node", // CJS loads its adjacent WASM from disk
 		"@resvg/resvg-js", // native binding — same
+		"kokoro-js", // read-aloud model, loaded at runtime
+		"@huggingface/transformers",
+		"onnxruntime-node",
 	],
 };
 

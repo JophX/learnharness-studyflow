@@ -56,6 +56,7 @@ function runWithAbortGuard<T>(
 	toolName: string,
 	run: (signal: AbortSignal) => T | Promise<T>,
 	parent: AbortSignal | undefined,
+	ownTimeoutMs?: number,
 ): Promise<T> {
 	const controller = new AbortController();
 	const forwardAbort = () => controller.abort();
@@ -63,7 +64,8 @@ function runWithAbortGuard<T>(
 		if (parent.aborted) controller.abort();
 		else parent.addEventListener("abort", forwardAbort, { once: true });
 	}
-	const timeoutMs = toolTimeoutMs.current;
+	// A tool whose own work is bounded and known to be long (the StudyFlow bridge: a replanning write and its read-back) sets its own ceiling.
+	const timeoutMs = ownTimeoutMs ?? toolTimeoutMs.current;
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	const humanTimeout = timeoutMs >= 1_000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
 	let graceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -106,6 +108,13 @@ function runWithAbortGuard<T>(
 			);
 	})
 		.finally(cleanup);
+}
+
+/** The sentence every guard bounce adds when the model's text was already shown to the learner before the
+ *  tool call was refused: without it the model re-sends the same text and the tokens are paid twice.
+ *  `fix` is the only thing still to do ("send the verdict", "ask one smaller question"). */
+export function alreadyShown(fix: string): string {
+	return `Your text above was already shown to the learner; do not repeat it, only ${fix}.`;
 }
 
 /** The 1.0-native authoring-failure result (pi convention, agent-core
@@ -197,6 +206,7 @@ export function serverExecute<P extends TSchema>(
 	toolName: string,
 	schema: P,
 	run: (input: Static<P>, ctx: ToolExecuteContext) => unknown,
+	opts: { timeoutMs?: number } = {},
 ): AgentTool<any>["execute"] {
 	// The returned execute is deliberately typed loose (params: unknown) so
 	// it satisfies every AgentTool slot — heterogeneous registries type
@@ -207,7 +217,7 @@ export function serverExecute<P extends TSchema>(
 	// P infers from the call site, not the loose surface.
 	return async (toolCallId, input: unknown, signal) =>
 		toToolResult(
-			await runWithAbortGuard(toolName, (toolSignal) => run(input as Static<P>, { toolCallId, signal: toolSignal }), signal),
+			await runWithAbortGuard(toolName, (toolSignal) => run(input as Static<P>, { toolCallId, signal: toolSignal }), signal, opts.timeoutMs),
 		);
 }
 
@@ -258,4 +268,32 @@ export function concludeResult(): AgentToolResult<null> {
 		content: [{ type: "text", text: CONCLUDE_ACK_TEXT }],
 		details: null,
 	};
+}
+
+/**
+ * A successful start_studying ENDS the turn, enforced at the tool layer for every provider path (pi loop and the Claude Code
+ * bridge both execute the same AgentTools). terminate: true alone only stops a batch whose EVERY result terminates, so a model
+ * that kept calling send_to_user / ask_user_question in the same message or the next step kept talking. From the first
+ * successful move, every other tool is refused with an error result and `ended()` lets the loop's finishTurn stop the run.
+ */
+export const TURN_ENDED_TEXT = "The conversation has already moved to the other work and the lesson starts by itself. Nothing more can be shown this turn. Write nothing more.";
+
+export function endTurnAfterMove(tools: AgentTool<any, any>[], mover = "start_studying"): { tools: AgentTool<any, any>[]; ended: () => boolean; reset: () => void } {
+	let moved = false;
+	const wrapped = tools.map((tool) => {
+		const execute = tool.execute;
+		if (tool.name === mover) {
+			return { ...tool, execute: async (...args: Parameters<typeof execute>) => {
+				if (moved) return { content: [{ type: "text" as const, text: TURN_ENDED_TEXT }], details: null, isError: true } as AgentToolResult<any>;
+				const r = await execute(...args);
+				if (!(r as { isError?: boolean }).isError) moved = true;
+				return r;
+			} };
+		}
+		return { ...tool, execute: async (...args: Parameters<typeof execute>) => {
+			if (moved) return { content: [{ type: "text" as const, text: TURN_ENDED_TEXT }], details: null, isError: true } as AgentToolResult<any>;
+			return execute(...args);
+		} };
+	});
+	return { tools: wrapped, ended: () => moved, reset: () => { moved = false; } };
 }

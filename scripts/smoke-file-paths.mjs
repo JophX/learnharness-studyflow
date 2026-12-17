@@ -218,7 +218,7 @@ try {
 	page = await chrome.newPage(); await page.setViewport({ width: 1280, height: 900 }); await instrument(page);
 	await chrome.defaultBrowserContext().overridePermissions(origin, ["clipboard-read", "clipboard-write", "clipboard-sanitized-write"]);
 	const token = "`/synthetic/course notes.pdf`";
-	for (const route of ["/", "/chat/new"]) {
+	for (const route of ["/graph", "/chat/new"]) {
 		await open(page, route);
 		// Sidebar drops prevent browser navigation but must not stage paths or
 		// activate the right-content attachment indicator.
@@ -299,7 +299,7 @@ try {
 		assert.ok(sizing.scrollHeight > sizing.height && sizing.height > 0, JSON.stringify(sizing));
 		assert.ok(["auto", "scroll"].includes(sizing.overflowY));
 		assert.ok(sizing.bodyWidth <= sizing.viewport + 1, JSON.stringify(sizing));
-		const screenshot = path.join(home, `chrome-${route === "/" ? "home" : "new"}.png`); await page.screenshot({ path: screenshot }); screenshots.push({ surface: route, bytes: fs.statSync(screenshot).size, sizing });
+		const screenshot = path.join(home, `chrome-${route === "/graph" ? "home" : "new"}.png`); await page.screenshot({ path: screenshot }); screenshots.push({ surface: route, bytes: fs.statSync(screenshot).size, sizing });
 		await page.setViewport({ width: 1280, height: 900 });
 		checks.push(`${route}: native typing/chips/arrows/deletion/undo-redo/full-source clipboard/plaintext paste/caret drop/newlines/wrap-scroll`);
 	}

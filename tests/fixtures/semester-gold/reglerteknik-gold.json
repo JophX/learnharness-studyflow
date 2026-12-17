@@ -1,0 +1,91 @@
+{
+	"note": "C01 gold labels for the Reglerteknik (RT1101) folder, written from the fixture sources in scripts/semester/reglerteknik.py and reglerteknik_extra.py, not from any extractor's output. roles: course_pm, lecture_notes, lecture_slides, exercise, formula_sheet, old_exam, exam_solutions, assignment_instructions, web_page. Fact quotes are word for word from the document named in `in`; every date quote holds its day number, and its weekday when it names one.",
+	"course": "Reglerteknik",
+	"folders": ["tests/fixtures/semester/Reglerteknik", "tests/fixtures/semester-extra/Reglerteknik"],
+	"roles": {
+		"RT1101 Kurs-PM.docx": "course_pm",
+		"RT1101 F1 - Introduktion och återkoppling.pdf": "lecture_notes",
+		"RT1101 F2 - Laplacetransform och överföringsfunktioner.pdf": "lecture_notes",
+		"RT1101 F3 - Stabilitet och poler.pdf": "lecture_notes",
+		"RT1101 F4 - PID-reglering.pptx": "lecture_slides",
+		"RT1101 F5 - Frekvenssvar (bilder).pdf": "lecture_slides",
+		"RT1101 Övning 1 - Stabilitet och stegsvar.pdf": "exercise",
+		"RT1101 Formelsamling.md": "formula_sheet",
+		"RT1101 Laboration 1 - Instruktion.pdf": "assignment_instructions",
+		"Canvas - Uppgifter och examination.html": "web_page",
+		"Tentamen 2023-01-14.pdf": "old_exam",
+		"Tenta 2024-01-12.pdf": "old_exam",
+		"Tenta 2024-01-12 Lösningar.pdf": "exam_solutions",
+		"Exam 2025-01-11 (English).pdf": "old_exam"
+	},
+	"exams": [
+		{
+			"file": "Tentamen 2023-01-14.pdf", "date": "2023-01-14", "language": "sv", "totalPoints": 100, "solutions": null,
+			"thresholds": { "3": 50, "4": 70, "5": 85 },
+			"items": [
+				{ "n": 1, "points": 10, "skills": ["block diagram", "feedback"], "parts": [5, 5] },
+				{ "n": 2, "points": 10, "skills": ["step response", "time constant"], "parts": [5, 5] },
+				{ "n": 3, "points": 20, "skills": ["stability", "poles", "dominant pole", "overshoot"], "parts": [5, 5, 10] },
+				{ "n": 4, "points": 20, "skills": ["Routh-Hurwitz", "stability"], "parts": [10, 10] },
+				{ "n": 5, "points": 20, "skills": ["PID control", "integrator windup", "Ziegler-Nichols"], "parts": [5, 5, 10] },
+				{ "n": 6, "points": 20, "skills": ["least squares", "system identification"], "parts": [10, 10] }
+			]
+		},
+		{
+			"file": "Tenta 2024-01-12.pdf", "date": "2024-01-12", "language": "sv", "totalPoints": 100, "solutions": "Tenta 2024-01-12 Lösningar.pdf",
+			"thresholds": { "3": 50, "4": 70, "5": 85 },
+			"items": [
+				{ "n": 1, "points": 10, "skills": ["open-loop control", "closed-loop control", "feedback"], "parts": [5, 5] },
+				{ "n": 2, "points": 15, "skills": ["transfer function", "step response", "time constant"], "parts": [5, 5, 5] },
+				{ "n": 3, "points": 15, "skills": ["second-order system", "damping ratio", "overshoot", "stability"], "parts": [5, 5, 5] },
+				{ "n": 4, "points": 20, "skills": ["Routh-Hurwitz", "stability", "poles"], "parts": [10, 5, 5] },
+				{ "n": 5, "points": 20, "skills": ["P controller", "steady-state error", "integral action"], "parts": [5, 5, 5, 5] },
+				{ "n": 6, "points": 20, "skills": ["least squares", "system identification"], "parts": [10, 5, 5] }
+			]
+		},
+		{
+			"file": "Exam 2025-01-11 (English).pdf", "date": "2025-01-11", "language": "en", "totalPoints": 100, "solutions": null,
+			"thresholds": { "3": 50, "4": 70, "5": 85 },
+			"items": [
+				{ "n": 1, "points": 12, "skills": ["transfer function", "stability"], "parts": [6, 6] },
+				{ "n": 2, "points": 13, "skills": ["second-order system", "damping ratio", "poles", "overshoot"], "parts": [5, 4, 4] },
+				{ "n": 3, "points": 15, "skills": ["P controller", "steady-state error", "integral action"], "parts": [5, 5, 5] },
+				{ "n": 4, "points": 20, "skills": ["Routh-Hurwitz", "stability"], "parts": [10, 10] },
+				{ "n": 5, "points": 20, "skills": ["PID control"], "parts": [10, 10] },
+				{ "n": 6, "points": 20, "skills": ["least squares", "system identification"], "parts": [10, 10] }
+			]
+		}
+	],
+	"facts": [
+		{ "id": "lab1-signup", "item": "Laboration 1", "field": "due", "iso": "2026-09-04 23:59", "quote": "fredag 4 september 2026 kl 23:59", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "lab1-session", "item": "Laboration 1", "field": "session", "iso": "2026-09-23 13:15", "end": "2026-09-23 15:00", "where": "E314", "quote": "onsdag 23 september 2026 kl 13:15-15:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "lab1-report", "item": "Laboration 1", "field": "due", "iso": "2026-10-02 17:00", "quote": "fredag 2 oktober 2026 kl 17:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "lab1-later", "item": "Laboration 1", "field": "laterChance", "iso": "2026-10-16 17:00", "quote": "fredag 16 oktober 2026 kl 17:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "lab2-session", "item": "Laboration 2", "field": "session", "iso": "2026-10-14 13:15", "end": "2026-10-14 15:00", "where": "E314", "quote": "onsdag 14 oktober 2026 kl 13:15-15:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "lab2-report", "item": "Laboration 2", "field": "due", "iso": "2026-10-30 17:00", "quote": "fredag 30 oktober 2026 kl 17:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "lab2-later", "item": "Laboration 2", "field": "laterChance", "iso": "2026-11-13 17:00", "quote": "fredag 13 november 2026 kl 17:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "bonus-due", "item": "Bonusuppgift: PID-inställning i Python", "field": "due", "iso": "2026-10-20 23:59", "quote": "tisdag 20 oktober 2026 kl 23:59", "optional": true, "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "exam-sitting", "item": "Tentamen", "field": "session", "iso": "2027-01-16 08:00", "end": "2027-01-16 12:00", "where": "Aula", "quote": "lördag 16 januari 2027 kl 08:00-12:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "exam-register", "item": "Tentamen", "field": "registerBy", "iso": "2027-01-04", "quote": "måndag 4 januari 2027", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "reexam1-sitting", "item": "Omtentamen 1", "field": "session", "iso": "2027-04-10 08:00", "end": "2027-04-10 12:00", "quote": "lördag 10 april 2027 kl 08:00-12:00", "in": "Canvas - Uppgifter och examination.html" },
+		{ "id": "reexam1-register", "item": "Omtentamen 1", "field": "registerBy", "iso": "2027-03-29", "quote": "måndag 29 mars 2027", "in": "Canvas - Uppgifter och examination.html" }
+	],
+	"rules": [
+		{ "id": "grades", "quote": "Betyg 3 kräver 50 poäng, betyg 4 kräver 70 poäng och betyg 5 kräver 85 poäng", "in": "scripts/semester/reglerteknik.py" },
+		{ "id": "exam-points", "quote": "Tentamen ger 100 poäng", "in": "scripts/semester/reglerteknik.py" },
+		{ "id": "labs-mandatory", "quote": "Båda laborationerna måste vara godkända innan slutbetyg registreras", "in": "scripts/semester/reglerteknik.py" },
+		{ "id": "bonus", "quote": "upp till 5 bonuspoäng på tentamen i januari 2027", "in": "Canvas - Uppgifter och examination.html" }
+	],
+	"unknowns": [
+		{ "item": "Omtentamen 2", "question": "When is the second re-exam?", "quote": "Omtentamen 2: datum meddelas senare" }
+	],
+	"canvasMenuText": ["Startsida", "Meddelanden", "Moduler", "Dashboard", "Integritetspolicy", "Skip to content", "Powered by Canvas LMS", "Inget att göra just nu"],
+	"canvasLinks": [
+		"https://canvas.example.edu/courses/4417/groups#lab-signup",
+		"https://canvas.example.edu/courses/4417/files/88120/download",
+		"https://canvas.example.edu/courses/4417/assignments/20311",
+		"https://video.example.edu/watch/rt1101-rigg",
+		"https://canvas.example.edu/courses/4417/assignments/20312",
+		"https://canvas.example.edu/courses/4417/assignments/20340"
+	]
+}

@@ -65,6 +65,8 @@ function markdownContext(messages: ReadonlyArray<LhMessage>): MarkdownContext {
 
 /** solvedWithHints → "Solved with hints" — the outcome enum reads as prose. */
 function outcomeLabel(outcome: string): string {
+	if (outcome === "solvedWithHints") return "Solved with help";
+	if (outcome === "surrendered") return "Shown the answer";
 	const spaced = outcome.replace(/([a-z])([A-Z])/g, (_, lo: string, hi: string) => `${lo} ${hi.toLowerCase()}`);
 	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }

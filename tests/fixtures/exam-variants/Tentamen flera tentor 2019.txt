@@ -1,0 +1,23 @@
+Tentamen i Reglerteknik RT1101, 2019-01-12
+
+Totalt 20 poäng.
+
+1. (10 p)
+Förklara återkoppling.
+
+2. (10 p)
+Bestäm stegsvaret för G(s) = 1/(s + 1).
+
+Tentamen RT1101 2019-01-12 1 / 1
+
+Omtentamen i Reglerteknik RT1101, 2019-04-13
+
+Totalt 30 poäng.
+
+1. (15 p)
+Bestäm polerna för s^2 + 4s + 13.
+
+2. (15 p)
+Använd Routh-Hurwitz på s^3 + 2s^2 + 3s + K.
+
+Omtentamen RT1101 2019-04-13 1 / 1

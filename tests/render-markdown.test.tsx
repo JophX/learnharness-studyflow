@@ -444,3 +444,16 @@ describe("over-escaped command heal — doubled backslashes in tool args (owner 
 	});
 });
 
+
+describe("a finished message is shown as written (10 Nov: a stray * at the end)", () => {
+	const md = "- **D)** 2016: an improved RRT* path planner.\n- **E)** 2024: grasping.\n\nSay **in**, **out** or **risky**.";
+	it("a lone * in the text is a character, and the repair for unfinished markdown does not close it", () => {
+		const html = renderToStaticMarkup(<MessageResponse>{md}</MessageResponse>);
+		assert.match(html, /RRT\* path planner/);
+		assert.doesNotMatch(html.replace(/<[^>]+>/g, ""), /risky\.\*|\*\s*$/);
+	});
+	it("text still arriving is repaired", () => {
+		const html = renderToStaticMarkup(<MessageResponse isAnimating>{"Say **in"}</MessageResponse>);
+		assert.match(html, /<strong[^>]*>in<\/strong>/);
+	});
+});

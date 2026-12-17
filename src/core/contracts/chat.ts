@@ -5,11 +5,14 @@
  * is owned outright by its stream — cross-domain schema changes go through
  * master. Pure types + protocol docs + tiny pure helpers. See docs/archive/vision.md.
  */
+import type { ConceptDocRef, ConceptLinkView, ConceptReview } from "./library.ts";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { CatchUpRecord } from "../catch-up.ts";
 import type { LhMessage } from "../native-messages.ts";
 import type { Phase3 } from "../phases.ts";
-import type { PlanNodeStatus, PlanTree } from "./plan.ts";
+import type { PlanNodeStatus, PlanStepSpec, PlanTree } from "./plan.ts";
 import type { EmissionStats } from "./graph.ts";
+import type { RunbookState } from "./runbook.ts";
 
 // ─── Chat records (the session store's on-disk format) ───────────────────────
 
@@ -25,7 +28,18 @@ import type { EmissionStats } from "./graph.ts";
  *  the default and ABSENT on pre-practice records (no migration — absence
  *  reads as teach); "practice" marks an adaptive-practice session — the
  *  practice agent, its two tools, no extraction, no graph writes. */
-export type ChatKind = "teach" | "practice";
+export type ChatKind = "teach" | "practice" | "companion";
+
+/** What a session is for (DESIGN 12). Absent = an ordinary session. Each purpose adds a doctrine fragment
+ *  (src/agent/prompts/purposes/<purpose>.md) to the existing agents; only some ship a fragment yet. */
+export const CHAT_PURPOSES = [
+	"lesson", "preview", "lecture-review", "catch-up", "tutor", "exam-practice", "mock-exam",
+	"checkin", "ask", "course-probe", "course-setup", "deep-dive", "reexam", "expedition-debrief",
+] as const;
+export type ChatPurpose = (typeof CHAT_PURPOSES)[number];
+export function isChatPurpose(v: unknown): v is ChatPurpose {
+	return typeof v === "string" && (CHAT_PURPOSES as readonly string[]).includes(v);
+}
 
 export interface ChatRecord {
 	id: string;
@@ -37,6 +51,30 @@ export interface ChatRecord {
 	imageSnapshots?: Record<string, ImageSnapshot>;
 	/** The session's kind — absent = teach (pre-practice records). */
 	kind?: ChatKind;
+	/** The slug of the folder this session is filed in; absent = loose. */
+	folder?: string;
+	/** A course-design session: it runs on Opus and ends when the course is saved. */
+	planner?: boolean;
+	/** The concepts this session touches (conceptName form). */
+	concepts?: string[];
+	/** The folder's lesson this session teaches. */
+	lesson?: string;
+	/** The lesson the learner was on when they asked this question. */
+	atLesson?: string;
+	/** The runbook id this session's plan lives under (data/runbooks/<folder>/<id>.json), pinned when the work started: its
+	 *  StudyFlow task's plan when it serves one, else its topic's. A retitle never moves it (10 Nov: the title changed and the plan was lost). */
+	planLesson?: string;
+	/** The course key the plan lives under when the session belongs to no folder: a topic of no course (lesson-plan/topic-path.ts TOPIC_HOME). */
+	planCourse?: string;
+	/** The learner asked for a mock exam or re-exam: its plan is exam-style (kind "exam"), also when the plan is asked for later (urgentPlanFor). */
+	exam?: boolean;
+	/** The lesson's runbook position (docs/LESSON_ARCHITECTURE.md 3.4): present when the lesson is taught from a planned runbook. */
+	runbook?: RunbookState;
+	/** Started by a button (Teach me this, Practice, a path…): the first user message was written by the app, not typed,
+	 *  so the view shows the session's title in its place and keeps the full request behind a disclosure. */
+	opening?: boolean;
+	/** The learner typed this title (renamed the session): automatic retitling never replaces it. */
+	titleByUser?: boolean;
 	/** The session's plan tree (vision §2) — written by plan tools via saveTree. */
 	tree?: PlanTree;
 	/** Append-only usage log (observability, 2026-09): one entry per model
@@ -54,6 +92,12 @@ export interface ChatRecord {
 	extractions?: ExtractionRunUsage[];
 	/** Per-chat model/thinking overrides for the conversation agents. */
 	settings?: ChatSettings;
+	/** What this session is for; absent = an ordinary session. */
+	purpose?: ChatPurpose;
+	/** The StudyFlow work, block or course this session was opened for (the session brief reads it). */
+	studyflow?: { taskId?: string; blockId?: string; course?: string };
+	/** A catch-up session: the missed lecture, the minutes, and the "still to do" list kept for a later sync. */
+	catchUp?: CatchUpRecord;
 	/** SCHEMA STAMP (schema-versioning wave, owner 2026-10-10): LAZY v1 —
 	 *  existing records stay unstamped (absence reads as v1); every write
 	 *  stamps the current version. A record stamped NEWER than this build
@@ -154,6 +198,9 @@ export interface TurnUsage {
 	model: string;
 	/** One entry per agent step (model call) in this turn. */
 	steps: CallUsage[];
+	/** The token meter (core/token-guard.ts): this turn's input+cacheRead+cacheWrite+output, and the chat's running total after it. Absent on older logs. */
+	tokens?: number;
+	cumulativeTokens?: number;
 }
 
 // ─── Plan blocks (the plan lives in the chat) ────────────────────────────────
@@ -186,12 +233,103 @@ export interface TurnUsage {
  *  artifact, and presenting still ends the turn (the verdict death,
  *  2026-09-26: the learner's next message is a natural reply — a change
  *  request or the go-ahead). */
+/** Marks the synthetic probe_done an OLD record carries (a session started inside a folder before 12 Nov): the card hides it and
+ *  the model never reads it (toLlmMessages). No chat is born with one now. */
+export const FOLDER_ENTRY_SUMMARY = "Started inside a folder: no probe.";
+
+/** One lesson of a course folder (store/folders.ts). */
+export interface FolderLesson {
+	id: string;
+	title: string;
+	requires: string[];
+	hours: string;
+	/** The ideas this lesson uses, in conceptName form. */
+	concepts: string[];
+	teaches: string;
+	/** What they do or see for themselves in this lesson, designed with the course. */
+	experience: string;
+	status: "todo" | "doing" | "done";
+	note?: string;
+	chatId?: string;
+}
+
+/** A folder: a course when it has lessons, otherwise a group of related questions. */
+export interface FolderSummary {
+	slug: string;
+	title: string;
+	/** The course's full name ("Performance Programming") when the title is only StudyFlow's code; shown through core/course-name.ts. */
+	name?: string;
+	kind: "course" | "topic";
+	goal?: string;
+	why?: string;
+	hoursPerDay?: number;
+	lessons: FolderLesson[];
+	done: number;
+	/** The next exam, YYYY-MM-DD. */
+	examDate?: string;
+	/** "studyflow": the date comes from StudyFlow's calendar (kept current). A date typed here goes INTO StudyFlow (relayExamDate) and comes back this way. */
+	examSource?: "studyflow";
+	/** The StudyFlow course code this folder is. */
+	studyflowCourse?: string;
+	/** StudyFlow's stable course code; survives a rename of the course. */
+	studyflowCode?: string;
+	/** "app" when this app created the StudyFlow course (it was not there before). */
+	studyflowOrigin?: "app";
+	/** A rename of a linked course asked for here that StudyFlow (which owns the name) has not confirmed yet: the title stays
+	 *  StudyFlow's until it does. */
+	pendingRename?: { to: string; at: string };
+	/** The id of the lesson to teach next. */
+	next?: string;
+}
+
+/** One concept and everywhere it lives (store/concepts.ts). */
+export interface ConceptSummary {
+	name: string;
+	state: "planned" | "learning" | "shaky" | "solid";
+	lessons: { folder: string; folderTitle: string; id: string; title: string; status: FolderLesson["status"]; chatId?: string }[];
+	sessions: { id: string; title: string; folder?: string; folderTitle?: string; atLesson?: string; /** The session's one-line wrap-up. */ recap?: string }[];
+	notes: { kind: string; said: string; topic?: string; held?: "solid" | "shaky" }[];
+	links: ConceptLinkView[];
+	lastSeen?: string;
+	/** Where it occurs in the learner's documents, strongest first. */
+	docs?: ConceptDocRef[];
+	/** Other ways the documents write it (acronyms, Swedish forms). */
+	aliases?: string[];
+	/** Its review card, once it has one. */
+	review?: ConceptReview;
+	/** Folder slugs it belongs to, through lessons, sessions or documents. */
+	folders?: string[];
+	/** In several courses under one name, and the curation judged the meaning the same in all of them. */
+	sameMeaning?: boolean;
+	/** Per course: the exam weight of the heaviest skill of that course's plan that names it (only courses whose skills differ in weight). */
+	weights?: Record<string, number>;
+	/** What the learner model knows of it (server/learner-model.ts conceptIndex): the level, the plain why, whether to ask. `state` is a view of it. */
+	known?: { level: "solid" | "familiar" | "claim" | "unknown"; why: string; ask: "never" | "light" | "if-needed" | "yes" };
+}
+
+/** The shared close of every lesson-start text: no announcing, no questions about the learner (docs/LESSON_ARCHITECTURE.md 10.3). */
+const START_RULES =
+	"With a lesson plan in your context, use its opening and let its first sentence pick up those words. " +
+	"Without one, open on a concrete case from the material that connects to them, something I can see or picture, then give me one thing to look at or try: no quiz yet. " +
+	"Read what my words mean in this situation. Never announce a lesson, a plan or a map, and never ask about me: find where I stand from what I do. " +
+	"Never say you are continuing or picking up, and never say what I already know or have done: I have only said these words, so grow the opening from them and from the case, not from a claim about me.";
+
+/** What the model reads when Study opens a lesson session (no conversation before it): the teacher starts with no learner message. */
+export const LESSON_START_TEXT =
+	"Begin now. Teach the lesson this session's folder marks as NEXT or in progress, fitted to the study block in the session brief. " +
+	"Speak first, with no preamble about what I want to learn: the folder and the session brief already say what the lesson is. " +
+	"With a lesson plan in your context, use its opening. Without one, open on a concrete case from the material, something I can see or picture, then give me one thing to look at or try: no quiz yet. " +
+	"Never announce a lesson, a plan or a map, and never ask about me: find where I stand from what I do.";
+
+/** The same start when the lesson grows out of a conversation: the learner's last words (at most 300 characters) ride in the steer, so compaction at the switch cannot lose them. */
+export function lessonStartText(carryIn?: string): string {
+	const carry = carryIn?.replace(/\s+/g, " ").trim().slice(0, 300);
+	return carry ? `Begin now, carrying on from my last words: «${carry}». ${START_RULES}` : LESSON_START_TEXT;
+}
+
 export const HANDOFF_TEXT =
-	"Next: plan the full teaching arc from my current understanding to the goal understanding. " +
-	"Apply the teaching methodology in your system prompt, and find the optimal way to teach me this. " +
-	"Find the unconditional truths, plan the motivated derivations/discoveries, so every reasoning step has to land as obviously true. " +
-	"Take your time here and really think this through. " +
-	"When it's genuinely reasoned out, call plan_init and present the plan; I'll accept it or ask for changes.";
+	"Carry straight on into the first thing the assessment shows I do not hold, from the lesson plan's opening if your context has one. " +
+	"Never present a plan or ask me to approve one.";
 
 // ─── Practice sessions (owner, 2026-10-04) — marker + ack texts ──────────────
 // Single-sourced here per the marker law: the model-facing text of every
@@ -246,6 +384,8 @@ export interface PlanBlockData {
 	 * derived at emission time — the block never re-derives at render. */
 	nodes: Array<{ id: string; title: string; status: PlanNodeStatus }>;
 	edges: Array<{ from: string; to: string }>;
+	/** The teacher's lesson steps (absent on old plans: grouped from the nodes). */
+	steps?: PlanStepSpec[];
 }
 
 /** The list view's shape (messageCount instead of full messages) + the
@@ -265,6 +405,14 @@ export interface ChatSummary {
 	updatedAt: string;
 	/** Normalized kind (absent record field reads as teach). */
 	kind: ChatKind;
+	/** The slug of the folder this session is filed in; absent = loose. */
+	folder?: string;
+	planner?: boolean;
+	concepts?: string[];
+	lesson?: string;
+	atLesson?: string;
+	/** The StudyFlow work the session was opened for (rides the record's own field). */
+	studyflow?: { taskId?: string; blockId?: string; course?: string };
 	messageCount: number;
 	/** The session's current phase, derived from the stored plan tree. */
 	phase: Phase3;
@@ -293,6 +441,8 @@ export interface ChatListItem extends ChatSummary {
 	 *  route attaches it from the compaction registry — never
 	 *  record-derived (the marker persists, the RUN is ephemeral). */
 	compacting: boolean;
+	/** The one-line wrap-up of the session, when it has one (summaries family). */
+	recap?: string;
 }
 
 // ─── Learner images in the lesson (issue #363) ──────────────────────────────

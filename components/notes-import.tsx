@@ -4,8 +4,8 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEv
 import { WaypointsIcon } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 import { createNotesImportQueue, EMPTY_IMPORT_QUEUE, notesPath } from "./notes-import-queue";
+import { stageFile } from "./upload-files";
 
-export { MAX_IMPORT_BYTES } from "@/lib/notes-import-limits.ts";
 export { notesPath } from "./notes-import-queue";
 
 // Transport-only types: never import the server's extraction/agent module here.
@@ -45,12 +45,14 @@ export function parseNotesImportResults(body: unknown, files: readonly File[]): 
 }
 
 export async function postNotesImport(files: readonly File[]): Promise<NotesImportResult[]> {
-	const form = new FormData();
+	// Each file is staged on the server in chunks (no size limit, resumable); the import request then names the staged files.
+	const uploads: { id: string; path: string }[] = [];
 	for (const file of files) {
-		form.append("files", file);
-		form.append("paths", notesPath(file));
+		const path = notesPath(file);
+		try { uploads.push({ id: await stageFile({ file, rel: path }, { purpose: "notes" }), path }); }
+		catch (e) { throw new Error(`${e instanceof Error ? e.message : String(e)} Check the graph before retrying.`); }
 	}
-	const response = await fetch("/api/graph/import", { method: "POST", body: form });
+	const response = await fetch("/api/graph/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uploads }) });
 	let body: unknown;
 	try { body = await response.json(); }
 	catch { throw new Error("Invalid import response. Check the graph before retrying."); }

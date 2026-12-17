@@ -1,0 +1,171 @@
+{
+  "title": "Reading Cross-Entropy",
+  "subtitle": "Where the loss comes from, what a printed value means against honest baselines, and how to compute it, its gradient and its illegal-action masks safely.",
+  "learner": "A computer science master's student training a real-time strategy agent by imitation learning. Their calculus, linear algebra and statistics are strong but rusty, and they can write small numpy programs. They can run a training script, but they cannot yet say whether a printed cross-entropy is good, how it relates to likelihood, entropy and KL divergence, what gradient it sends to the logits, or why masked implementations look the way they do.",
+  "goal": "Given a printed cross-entropy loss, the learner can say what it means in nats, as a perplexity and as a typical probability on the expert's action. They can compare it with the uniform, uniform-over-legal-actions and class-prior baselines and with the floor set by the expert's own randomness. They can derive the loss from maximum likelihood and its gradient (softmax minus one-hot) by hand, and implement a numerically stable, masked, weighted per-row cross-entropy in numpy that matches what their own training code does.",
+  "hours_per_day": 2,
+  "parts": [
+    {
+      "id": "I",
+      "name": "Meaning",
+      "lessons": [
+        {
+          "id": "c1",
+          "title": "What the number means: from likelihood to baselines",
+          "sub": "Derive cross-entropy from maximum likelihood, split it into entropy plus KL, and place a printed loss between its floor and its baselines.",
+          "est_hours": 2,
+          "requires": [],
+          "way_in": "Your script prints 'loss 1.37'. Is that good? Try to answer without knowing how many actions the head picks from or how often the expert uses each one. You can't. A loss of 1.37 is close to useless with 4 equally common actions (ln 4 ≈ 1.386) and excellent with 200. The lesson builds the rulers you need to judge the number: what it measures, the lowest value it could ever reach, and what a model that ignores the game state would score.",
+          "objectives": [
+            "Compute the surprisal -ln q(y) of a prediction and the mean negative log-likelihood of a small dataset by hand",
+            "Derive mean cross-entropy from maximising the likelihood of the expert's actions",
+            "Write H(p,q) = H(p) + KL(p||q), and use it to explain why the loss can never go below H(p) and why the two arguments cannot be swapped",
+            "Compute the uniform baseline ln K and the class-prior baseline H(f) from label counts, and show that the prior is the best constant predictor",
+            "Convert a printed loss into a perplexity exp(L), a geometric-mean probability on the expert's action exp(-L), and bits (L / ln 2)",
+            "Judge a printed loss against its floor and baselines, and explain why loss and accuracy can move in opposite directions"
+          ],
+          "concepts": [
+            "A policy head outputs a probability distribution q(.|s) over K actions. The loss looks only at the probability given to the action the expert actually took.",
+            "Surprisal -ln q(y): the log turns products of independent probabilities into sums, the penalty is zero at q = 1 and has no upper limit as q goes to 0. Worked values: -ln 0.5 ≈ 0.693, -ln 0.1 ≈ 2.303, -ln 1e-6 ≈ 13.8. Natural log gives nats, log base 2 gives bits, and PyTorch reports nats.",
+            "Maximum likelihood for imitation: maximising the product of q(y_i|s_i) over the dataset is the same as minimising the mean of -ln q(y_i|s_i). Dividing by N makes the number independent of dataset size.",
+            "Cross-entropy H(p,q) = -sum_k p_k ln q_k. With a one-hot label it reduces to -ln q(y). The dataset mean is the cross-entropy between the empirical label distribution and the model.",
+            "Entropy H(p) = -sum_k p_k ln p_k (with 0 ln 0 = 0) and KL divergence KL(p||q) = sum_k p_k ln(p_k/q_k). The decomposition H(p,q) = H(p) + KL(p||q) and Gibbs' inequality KL >= 0 together show the loss is smallest exactly when q = p.",
+            "Asymmetry: p is the target and q is the model, and swapping them gives a different number. A model that puts zero probability on an action the expert sometimes takes gets infinite cross-entropy.",
+            "The floor in imitation learning: a human expert's action given what the model can see is random (different players, timing, information the model lacks). So the best achievable loss is the mean conditional entropy of the expert, which is above zero and usually unknown. A loss of 0 is not the goal, and a loss very near 0 on validation data should make you suspicious.",
+            "Baseline 1, uniform: q_k = 1/K gives ln K for every row. Worked: ln 2 ≈ 0.693, ln 10 ≈ 2.303, ln 100 ≈ 4.605.",
+            "Baseline 2, class prior: minimise -sum_k f_k ln q_k subject to sum_k q_k = 1 with a Lagrange multiplier, giving q = f. The loss is then H(f), which is at most ln K and equals it only when the classes are balanced. A model has learned something from the state only when it beats H(f).",
+            "Reading the scale: perplexity exp(L) is the effective number of equally likely choices the model is still hesitating between. exp(-L) is the geometric mean of the probability given to the expert's action, which is not the arithmetic mean (Jensen). Bits = L / ln 2.",
+            "Loss versus accuracy: accuracy looks only at the argmax, while loss scores the probability. Sharpening or flattening the predictions (temperature) leaves accuracy unchanged and moves the loss. A few confident mistakes can dominate the mean, which is how loss can rise while accuracy rises.",
+            "Reading a training log: printed batch losses are noisy estimates of a mean. Compare training with validation. Only compare numbers that share the same K, the same data distribution and the same weighting or masking (lesson c2 shows masking changes the baseline)."
+          ],
+          "misconceptions": [
+            "Cross-entropy is symmetric, so H(p,q) = H(q,p)",
+            "Cross-entropy measures how uncertain the model is. (That is the entropy of the predictions: a confidently wrong model has low entropy and high cross-entropy.)",
+            "A well-trained imitation model should drive the loss to 0",
+            "A loss of 2.3 is bad. (It is exactly the uniform baseline for K = 10 and very good for K = 200.)",
+            "Beating ln K shows the model uses the game state. (On skewed labels a constant predictor already beats ln K. The real test is beating H(f).)",
+            "Lower loss always means higher accuracy",
+            "The printed loss is in bits",
+            "exp(-loss) is the average probability the model gives the correct action. (It is the geometric mean, which is never above the arithmetic mean.)",
+            "One badly predicted example barely moves an average. (-ln 1e-6 ≈ 13.8, which outweighs dozens of good rows.)"
+          ],
+          "widgets": [
+            {
+              "name": "surprisalCurve",
+              "shows": "A slider sets the probability on the correct action from 0.001 to 1. The curve shows -ln q in nats and bits, and each value can be added to a running mean of a small batch. Discovery: the penalty is gentle near 1 and climbs without limit near 0, so one confident miss can outweigh many good predictions."
+            },
+            {
+              "name": "entropyKLStack",
+              "shows": "Two editable bar distributions over 5 actions, p (the expert) and q (the model), above a stacked bar of H(p) + KL(p||q) = H(p,q), with a swap button. Discovery: the cross-entropy never drops below H(p) and touches it only when q = p, swapping the arguments changes the value, and setting q to zero where p > 0 makes the loss infinite."
+            },
+            {
+              "name": "baselineRuler",
+              "shows": "Sliders set K, the class frequencies and an expert-randomness level, and a box takes a printed loss. A horizontal ruler marks the entropy floor, the printed loss, the prior H(f) and the uniform ln K, with readouts of perplexity and exp(-L). Discovery: the same printed number can be excellent, mediocre or no better than guessing depending on K and the class skew, and the gap that matters is between the prior and the floor."
+            },
+            {
+              "name": "temperatureDial",
+              "shows": "A fixed set of model predictions on 50 labelled rows, with a temperature slider that sharpens or flattens them. Mean loss and argmax accuracy are plotted against temperature. Discovery: accuracy stays flat while loss traces a U shape, so overconfidence and underconfidence both cost loss without changing accuracy."
+            }
+          ],
+          "lab": {
+            "file": "ce_basics.py",
+            "tasks": [
+              "surprisal(q: np.ndarray) -> np.ndarray: elementwise -ln q",
+              "entropy(p: np.ndarray) -> float: -sum p ln p over the last axis, treating 0 ln 0 as 0",
+              "cross_entropy(p: np.ndarray, q: np.ndarray) -> float: -sum p ln q, returning np.inf when some p_k > 0 has q_k = 0",
+              "kl(p: np.ndarray, q: np.ndarray) -> float: sum p ln(p/q) over p > 0, checked against cross_entropy(p, q) - entropy(p)",
+              "mean_nll(probs: np.ndarray, y: np.ndarray) -> float: probs has shape (N, K) with rows summing to 1, y has shape (N,) of ints; returns the mean of -ln probs[i, y[i]]",
+              "baselines(y: np.ndarray, K: int) -> dict: returns {'uniform': ln K, 'prior': H(f), 'freq': f}, where f are the empirical class frequencies; asserts that mean_nll of the constant predictor f equals H(f)",
+              "perplexity(loss: float) -> float and to_bits(loss: float) -> float"
+            ],
+            "experiment": "Build a synthetic imitation dataset: 20000 states and K = 8 actions. Each state's true expert distribution is drawn from a Dirichlet whose mean is a skewed global prior, and one expert action is sampled per state. Score five predictors with mean_nll and argmax accuracy: uniform, the class prior, the oracle (the true per-state distributions), the oracle sharpened to temperature 0.3, and the oracle flattened to temperature 3. Look for four things. (1) The oracle's loss is close to the mean per-state entropy and well above 0: this is the floor. (2) The order is floor < prior < uniform, and you can check whether the distorted models even beat the prior. (3) The oracle and its sharpened and flattened versions have the same accuracy but different losses. (4) Replace 1% of the oracle's rows with a prediction that puts 1e-6 on the true action and watch how far the mean moves."
+          },
+          "project_link": "To finish, take one loss your own training script prints. Count how many classes that head chooses between, and count how often each class appears as a label in your training data. Run baselines() on those counts and place your printed number between ln K and H(f), the way baselineRuler does. If your head masks illegal actions, the uniform baseline changes: lesson c2 shows how to compute the right one."
+        }
+      ]
+    },
+    {
+      "id": "II",
+      "name": "Mechanics",
+      "lessons": [
+        {
+          "id": "c2",
+          "title": "Gradient, stability and illegal-action masks",
+          "sub": "Derive the softmax-minus-one-hot gradient, compute the loss stably from logits, and read a masked, weighted cross-entropy line by line.",
+          "est_hours": 2,
+          "requires": [
+            "c1"
+          ],
+          "way_in": "Write the obvious version, np.log(softmax(z))[y], and give it the logits [1000, 0]: you get nan or inf. Real training code never takes that log. It overwrites illegal logits with -1e4 and hands the raw logits to F.cross_entropy. Why logits rather than probabilities? Why -1e4 rather than 0 or -inf? And what does the network actually get told to change when an action is illegal? Answering these takes the gradient first, then a stable formula, then a careful look at what masking does to both.",
+          "objectives": [
+            "Derive dL/dz_j = softmax(z)_j - 1[j = y] by hand and check it with central finite differences",
+            "Implement a stable logsumexp, log-softmax and per-row cross-entropy from logits in numpy",
+            "Implement a masked cross-entropy and explain what the fill values 0, -1e4 and -inf each do to the probabilities, the loss and the gradient",
+            "Explain each line of the supplied excerpt, including the per-row reduction, the keyframe-weighted mean and its clamp",
+            "Compute the uniform-over-legal baseline, mean ln(n_legal), with the same weighting as the logged loss, and explain why masked and unmasked losses cannot be compared",
+            "Diagnose NaN losses and sudden loss jumps on the order of 1e4 times the fraction of affected rows as masking or label bugs, not ordinary training behaviour"
+          ],
+          "concepts": [
+            "Logits and softmax: p_j = exp(z_j) / sum_k exp(z_k). Shift invariance: adding the same constant to every logit leaves p unchanged.",
+            "The loss in logit form: L = -z_y + logsumexp(z), where logsumexp(z) = ln sum_k exp(z_k).",
+            "Gradient derivation: dL/dz_j = p_j - 1[j = y], reached directly through the derivative of logsumexp and cross-checked through the softmax Jacobian. Its properties: the components sum to 0 (shift invariance), each lies in (-1, 1), the target logit is pushed up by 1 - p_y, every other logit is pushed down in proportion to its probability, and the gradient vanishes only as p_y approaches 1. So every logit gets a gradient, not just the target's.",
+            "Batches: a plain mean multiplies each row's gradient by 1/N. A weighted mean multiplies row i's gradient by w_i / sum(w).",
+            "Checking gradients with central finite differences: (L(z + eps e_j) - L(z - eps e_j)) / (2 eps) in float64.",
+            "Numerical stability: exp overflows above about 88.7 in float32 and about 11.1 in float16, and underflow sends ln(0) to -inf. The max-subtraction trick gives logsumexp(z) = m + ln sum exp(z - m), and log_softmax = z - logsumexp(z). This is why frameworks take logits: F.cross_entropy applies log_softmax and the negative log-likelihood itself, so passing it probabilities computes the wrong loss.",
+            "Masking: an illegal action should get probability 0, so the softmax is renormalised over the legal set. This is done by overwriting the illegal logits with a fill value.",
+            "Choosing the fill value. 0 is an ordinary logit and does not mask. -inf masks exactly, but a row with every entry masked becomes NaN and a masked target gives an infinite loss. A large finite negative such as -1e4 sends exp to exactly 0 next to normal logits, while an all-masked row stays finite (uniform, loss ln K). In float16 (largest magnitude about 65504), -1e4 can be represented but -1e9 becomes -inf.",
+            "The gradient under masking: masked_fill replaces the entries with a constant, so the gradient with respect to the original illegal logits is exactly 0. Legal logits receive p_j - 1[j = y], with p computed over the legal set. This loss term gives the network no signal about illegal actions.",
+            "When the target itself is illegal: the row's loss is about 1e4. In a logged mean this shows up as a jump of roughly 1e4 times the fraction of such rows. That jump is a sign of a mask or label bug, not of divergence.",
+            "Baselines under masking: for the same logits and a legal target, the masked loss is at most the unmasked loss, because logsumexp over a subset is no larger. Uniform over legal actions scores mean_i ln(n_legal_i), not ln K. A masked run's loss cannot be compared with an unmasked run's.",
+            "Reading the excerpt line by line: the weighted-mean helper wmean, the type_head logits, the masked_fill applied only when net.v2 is set, F.cross_entropy with reduction='none', and the result stored in logs['type'].",
+            "The weighted mean and its clamp: when every weight is 1 it is the ordinary mean. clamp(min=1e-6) matters only when the weights sum to less than 1e-6 (for example an empty selection), where it returns 0 instead of 0/0 = NaN. Any baseline you compare with the logged value must be weighted the same way."
+          ],
+          "misconceptions": [
+            "The loss is -ln p_y, so only the target logit gets a gradient",
+            "The softmax Jacobian is messy, so the cross-entropy gradient must be messy too",
+            "Setting an illegal logit to 0 masks it",
+            "-inf is always the cleanest mask value",
+            "A masked action is still pushed down by the gradient, so the network learns that it is illegal",
+            "It is fine to pass softmax probabilities to F.cross_entropy",
+            "Adding 1e-9 inside the log is as good as logsumexp. (It caps the penalty, changes the gradient and hides overflow instead of preventing it.)",
+            "Masked and unmasked losses are on the same scale, and ln K is still the right uniform baseline after masking",
+            "reduction='none' followed by a weighted mean gives the same number as the default mean reduction. (Only when every weight is 1.)",
+            "clamp(min=1e-6) slightly changes every logged loss",
+            "A logged loss in the hundreds or thousands means the model diverged. (A masked target is a more likely cause.)"
+          ],
+          "widgets": [
+            {
+              "name": "logitGradientBars",
+              "shows": "Drag five logits and pick the target action. Bars show the softmax probabilities, the loss and the gradient p - onehot, with its sum displayed, and a button adds the same constant to every logit. Discovery: the target is pushed up by 1 - p_y, the others are pushed down in proportion to their probability, the gradient always sums to 0, shifting all logits changes nothing, and the gradient shrinks only as p_y approaches 1."
+            },
+            {
+              "name": "overflowLab",
+              "shows": "A scale slider multiplies a fixed logit vector by 1 to 1000, and a toggle switches between float32 and float16. The naive log(softmax(z)) and the stable z - logsumexp(z) are shown side by side. Discovery: the naive version turns to inf or nan at scales a real network can reach, sooner in float16, while the stable version stays exact."
+            },
+            {
+              "name": "maskPlayground",
+              "shows": "Toggle each action legal or illegal. Choose a fill value (0, -10, -1e4, -1e9, -inf) and a dtype (float32 or float16), and optionally make the target illegal or mask every action. The widget shows the probabilities, the loss and the gradient with respect to the original logits. Discovery: 0 does not mask; -1e4 gives exactly zero probability and zero gradient on illegal actions; -inf turns an all-masked row into NaN; -1e9 becomes -inf in float16; and a masked target produces a loss around 1e4."
+            }
+          ],
+          "lab": {
+            "file": "ce_masked.py",
+            "tasks": [
+              "logsumexp(z: np.ndarray) -> np.ndarray: stable over the last axis using max subtraction; shape (N, K) -> (N,)",
+              "log_softmax(z: np.ndarray) -> np.ndarray: z - logsumexp(z)[:, None]",
+              "cross_entropy_rows(z: np.ndarray, y: np.ndarray) -> np.ndarray: per-row loss -log_softmax(z)[i, y[i]], shape (N,), the numpy equivalent of reduction='none'",
+              "grad_logits(z: np.ndarray, y: np.ndarray) -> np.ndarray: gradient of each row's loss with respect to its logits, softmax(z) - onehot(y), shape (N, K)",
+              "numerical_grad(f, z: np.ndarray, eps: float = 1e-5) -> np.ndarray: central differences of the scalar f(z).sum() for every entry of z; used to check grad_logits to a relative error below 1e-6 in float64",
+              "masked_fill(z: np.ndarray, legal: np.ndarray, value: float = -1e4) -> np.ndarray: a copy of z with entries where legal is False set to value",
+              "masked_cross_entropy_rows(z, y, legal, value=-1e4) -> np.ndarray: cross_entropy_rows(masked_fill(z, legal, value), y)",
+              "masked_grad(z, y, legal, value=-1e4) -> np.ndarray: gradient with respect to the original z, which is softmax of the masked logits minus onehot on legal entries and exactly 0 on illegal ones; checked with numerical_grad",
+              "wmean(per: np.ndarray, w: np.ndarray, eps: float = 1e-6) -> float: (per * w).sum() / max(w.sum(), eps), mirroring the excerpt",
+              "uniform_legal_baseline(legal: np.ndarray, w: np.ndarray | None = None) -> float: the (weighted) mean of ln(legal.sum(axis=1))"
+            ],
+            "experiment": "Run six checks once the tests pass. (1) Multiply random logits by 100 and then by 1000, and compare the naive np.log(softmax) with cross_entropy_rows. (2) Make a batch of 64 rows with K = 12 and random legality masks that always keep the target legal. Print ln K, uniform_legal_baseline, the unmasked loss and the masked loss, and confirm masked <= unmasked on every row. (3) Make one target illegal and watch the batch mean jump by about 1e4 / 64 ≈ 156. (4) Mask every action in one row: value=-np.inf gives nan, and value=-1e4 gives ln K. (5) Print np.float16(-1e4) and np.float16(-1e9). (6) Call wmean with all-zero weights and confirm it returns 0.0 rather than nan, and with all-one weights confirm it equals per.mean()."
+          },
+          "project_link": "Read the lines of imitate-excerpt.py one at a time and stick to what they show. tl = net.type_head(c) produces logits for the type head; the excerpt does not show what c contains. When net.v2 is true, tl.masked_fill(~b[\"omask\"], -1e4) overwrites every logit where omask is False with -1e4. So True in omask means allowed, and those actions get probability 0 and exactly zero gradient. When net.v2 is false, no mask is applied and the head's loss is over all classes. The inline comment says kept rows always have a possible target (it refers to keep_rows, which the excerpt does not show). If that ever failed, the row would cost about 1e4 and the logged mean would jump. You can check it directly: if omask has one row per sample and one column per class, assert b[\"omask\"].gather(1, typ[:, None]).all(). F.cross_entropy(tl, typ, reduction=\"none\") applies log_softmax and the negative log-likelihood to raw logits and returns one loss per row in nats, the same as cross_entropy_rows. wmean multiplies those per-row losses by the keyframe weights kw (kw[sel] when a selection is passed) and divides by the weight total. Its docstring says the weights are all 1 when KEYFRAMES is off, which makes it a plain mean. The clamp(min=1e-6) only stops 0/0 when the weights sum to nearly zero. The result is what is logged as logs['type']. To read that number, compute your uniform-over-legal baseline from omask and the class-prior baseline from typ (lesson c1), both weighted by kw as wmean does, and place logs['type'] between them and the floor. Do not compare logs['type'] between runs with v2 on and off. If you ever train in float16, -1e4 stays representable, but a fill such as -1e9 would turn into -inf."
+        }
+      ]
+    }
+  ]
+}

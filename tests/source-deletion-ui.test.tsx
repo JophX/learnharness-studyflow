@@ -93,7 +93,7 @@ for (const selectMode of [false, true]) it(`reopening ${selectMode ? "practice p
 	assert.equal(document.querySelector('[data-testid="cluster-group-practice"]'), null);
 	assert.ok(document.querySelector('[data-testid="cluster-group-a"]'));
 	assert.ok(document.querySelector('[data-testid="cluster-group-unknown"]'), "genuinely unknown provenance remains visible after a successful read");
-	if (selectMode) assert.equal(document.querySelector('[data-testid="chain-selected-summary"]')!.textContent, "1 node → 1 chain");
+	if (selectMode) assert.equal(document.querySelector('[data-testid="chain-selected-summary"]')!.textContent, "1 concept → 1 chain");
 	assert.deepEqual(changes, [], "closing/refreshing never rewrites caller-owned picks");
 });
 

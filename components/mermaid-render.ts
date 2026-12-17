@@ -11,14 +11,11 @@
 
 import { createMermaidPlugin } from "@streamdown/mermaid";
 import type { MermaidConfig } from "mermaid";
+import { CHART_BASE_FONT_PX } from "@/components/mermaid-fit";
 
-/** The chart's base font size (px) — mermaid sizes ALL text relative to
- *  this, so it's the number the display-width cap (md-blocks) divides by:
- *  a chart shown at its natural width renders text at exactly this size.
- *  Pinned explicitly so a mermaid default change can't silently shift the
- *  cap (owner rule, chrome-melt tweaks wave, 2026-09-19: chart text must
- *  never render larger than the session's own text). */
-export const MERMAID_FONT_SIZE = 16;
+/** The chart's base font size (px): defined once in mermaid-fit.ts, where the display width is worked out from it. Pinned
+ *  explicitly so a mermaid default change can't silently shift it. */
+export const MERMAID_FONT_SIZE = CHART_BASE_FONT_PX;
 
 // The app is dark-only (html.dark in the root layout) — diagrams render in
 // mermaid's dark theme. (Moved from ai-elements/message.tsx when the

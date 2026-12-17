@@ -6,11 +6,14 @@ The runtime composes prompts for **prober**, **teacher** and **practice** agents
 
 | Agent | Segments, in order |
 |---|---|
-| Prober | [`system-prompt.md`](../system-prompt.md) → sorted `prober/` fragments → sorted `shared/` fragments |
-| Teacher | `system-prompt.md` → sorted `teacher/` fragments → sorted `shared/` fragments |
+| Prober | lead `shared/0N-*` fragments → [`system-prompt.md`](../system-prompt.md) → sorted `prober/` fragments → the other sorted `shared/` fragments |
+| Teacher | lead `shared/0N-*` fragments → `system-prompt.md` → sorted `teacher/` fragments → the other sorted `shared/` fragments |
 | Practice | sorted `practice/` fragments → the curated shared appendix below; **no teaching base** |
+| Lesson planner | `shared/00-learner.md` → `setup/lesson-plan.md` → `setup/lab-spec.md` (`lessonPlanPrompt` in `src/server/lesson-plan/index.ts`) |
 
-Directory discovery accepts only filenames matching `^\d+-[\w.-]+\.md$` and sorts them lexicographically by filename. Keep numeric prefixes consistently padded when order matters. The teaching base supplies the agent's purpose/philosophy; voice, accuracy, mental-model, question, confidence, file and formatting guidance are separate shared fragments. The teacher's method and planning/teaching doctrine live in its own directory; probing doctrine lives in `prober/`.
+Directory discovery accepts only filenames matching `^\d+-[\w.-]+\.md$` and sorts them lexicographically by filename. Keep numeric prefixes consistently padded when order matters. A shared fragment whose number starts with `0` is a **lead** fragment: it composes before the base, so it frames everything after it. `shared/00-learner.md` is the one lead fragment: how this learner wants to be taught, in their own words, at the top of the teacher, the prober and the lesson planner. The teaching base supplies the agent's purpose; voice, accuracy, mental-model, question, confidence, file and formatting guidance are separate shared fragments. The teacher's method and teaching doctrine live in its own directory; probing doctrine lives in `prober/`.
+
+Some fragments compose only when they apply (`CONDITIONAL_SEGMENTS` in the loader): `teacher/10-planning.md` only when no lesson plan is in the session context (a planned lesson has its plan card instead), `teacher/15-runbook.md` only with a plan card, `teacher/12-micro-probe.md` and `prober/20-course-probe.md` only for an unprobed course lesson. A segment the prompt would tell the model to skip is not composed.
 
 Practice has its own base and doctrine. Its shared appendix is explicitly allowlisted in the loader: `10-voice.md`, `15-accuracy.md`, `16-mental-model.md` and `40-formatting.md`, in sorted order. Other shared fragments do **not** automatically enter practice. Adding a new shared fragment includes it in prober/teacher composition, but not practice unless the allowlist changes.
 
@@ -45,4 +48,9 @@ See [architecture](../../../docs/architecture.md#teaching-and-practice) for runt
 - Put agent-specific doctrine in that agent's directory. Use `shared/` only for guidance appropriate to every agent that composes it; check practice's explicit allowlist.
 - Match tool names and input fields to the actual schemas in `src/agent/tools.ts` and `src/agent/tools/`. Agents share history, not identical toolsets: prober `probe`/`recall` and teacher `quiz`/`explain` deliberately differ. Do not imply a tool is available merely because another phase uses it.
 - Keep always-in-context text concise. Avoid duplicating the base, other fragments, tool schemas or runtime reference documentation.
+- A rule budget: one rule per idea, in one file; adding a rule means merging or deleting the one it overlaps. A rule gives its reason and names categories, never the case that caused it (the teacher copies examples word for word). If code can know something, code says it in the turn note or the State block, not a standing rule. A segment the prompt would tell the model to skip is not composed. A change to teaching doctrine is judged by its effect on sessions, the twelve questions in `JUDGE_QUESTIONS` ([`transcript-judge.ts`](../subagents/transcript-judge.ts)), not by a test that a sentence exists; tests check structure (what composes, in what order, the size budget, contradictions that must not come back).
 - Verify composition/override behavior against `tests/prompt-overrides.test.ts` and the agent-flow tests when changing loader behavior. Prompt assets must remain included in standalone packaging (`scripts/build-server.mjs`).
+
+## Purpose doctrines
+
+`purposes/<purpose>.md` (no numeric prefix; e.g. `study.md`, `ask.md`; the older purposes `lesson` and `catch-up` compose `study.md`) hold the doctrine of a session purpose (`ChatRecord.purpose`, DESIGN 12). They are **not** composed into any agent by kind: the chat handler appends the fragment matching the session's purpose through `sessionContext` (`purposeDoctrine` in [`prompt-segments.ts`](../prompt-segments.ts)). Overrides use the key `purposes/<purpose>.md` and the same switch rule as every other segment. A purpose with no fragment adds nothing.

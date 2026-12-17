@@ -1,8 +1,9 @@
 import { NewSession } from "@/components/new-session";
-import { readSettingsRecord } from "@/src/server";
+import { ensureDefaultModels } from "@/src/server";
 import { slotsConfigured } from "@/src/core";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "New session · Learning Harness" };
 
 /**
  * The draft view behind "+ New session" (owner, 2026-09-13): NO session is
@@ -18,13 +19,14 @@ export const dynamic = "force-dynamic";
 export default async function NewSessionPage({
 	searchParams,
 }: {
-	searchParams: Promise<{ mode?: string }>;
+	searchParams: Promise<{ mode?: string; topic?: string }>;
 }) {
-	const { mode } = await searchParams;
+	const { mode, topic } = await searchParams;
 	return (
 		<NewSession
-			initialConfigured={slotsConfigured(readSettingsRecord()?.models)}
-			mode={mode === "practice" ? "practice" : "teach"}
+			initialConfigured={slotsConfigured(ensureDefaultModels()?.models)}
+			mode={mode === "practice" || mode === "course" ? mode : "teach"}
+			initialText={typeof topic === "string" ? topic : ""}
 		/>
 	);
 }

@@ -26,6 +26,7 @@ import { catalogContextLimits } from "./model-catalog.ts";
 import { listJobs } from "./jobs.ts";
 import { jobCost } from "./pricing.ts";
 import type { JobRecord } from "../core/contracts.ts";
+import { plannerRuns, recentPlanFailures } from "./lesson-plan/status.ts";
 
 export { abortExtraction, extractionStatuses, type ExtractionPhase, type RunningExtraction } from "../agent/subagents/extraction.ts";
 export { chatStore } from "../store/chats.ts";
@@ -56,6 +57,26 @@ export interface ActivityExtraction {
 	startedAt: number;
 }
 
+/** A lesson plan being written (lesson-plan/status.ts): a background process like an extraction. */
+export interface ActivityPlan {
+	id: string;
+	course: string;
+	title: string;
+	mode: "normal" | "urgent";
+	phase: "waiting" | "writing" | "labs";
+	turns: number;
+	startedAt: number;
+}
+
+/** A lesson plan that ended without a runbook in the last half hour, with its reason in words. */
+export interface ActivityPlanFailure {
+	id: string;
+	course: string;
+	title: string;
+	error: string;
+	at: number;
+}
+
 /** The dock's whole world in one payload: every running process, every view.
  *  Jobs are RUNNING-ONLY — finished jobs belong to their chat's transcript;
  *  the blob disappears when the process ends. Costs are joined here through
@@ -69,6 +90,8 @@ export interface ActivityExtraction {
 export function activityFeed(): {
 	jobs: ActivityJob[];
 	extractions: ActivityExtraction[];
+	plans: ActivityPlan[];
+	planFailures: ActivityPlanFailure[];
 	graphRevision: number;
 } {
 	const chats = chatStore.listChats();
@@ -104,6 +127,8 @@ export function activityFeed(): {
 	return {
 		jobs,
 		extractions: extractions.sort((a, b) => a.startedAt - b.startedAt),
+		plans: plannerRuns().map((r) => ({ id: r.key, course: r.course, title: r.title, mode: r.mode, phase: r.phase, turns: r.turns, startedAt: r.startedAt })),
+		planFailures: recentPlanFailures().map((f) => ({ id: f.key, course: f.course, title: f.title, error: f.error, at: f.at })),
 		graphRevision: graphRevision(),
 	};
 }

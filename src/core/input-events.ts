@@ -44,6 +44,15 @@ import {
 	pendingProblemDismissalOf,
 } from "./native-messages.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
+import { isDontKnowText } from "./answer-request.ts";
+
+/** A free-text answer that only says they do not know ("idk, I'm lost") is recorded as the dock's "I don't know" (their
+ *  words kept): one signal for the verdict guard, the ask count, the pace line and the model (ENG-06, 10 Nov). */
+export function withTypedDontKnow(answer: QuestionAnswerData): QuestionAnswerData {
+	return answer.kind === "explain" && !answer.dontKnow && !answer.dismissed && typeof answer.text === "string" && isDontKnowText(answer.text)
+		? { ...answer, dontKnow: true }
+		: answer;
+}
 
 /** One client-originated input event (the POST body's `input`). */
 export type ChatInput =
@@ -223,7 +232,7 @@ export function inputAppends(
 			if (!pending || pending.toolCallId !== input.toolCallId) {
 				throw new ChatInputError("answer input targets no pending question call");
 			}
-			return [newAnswerResult(input.toolCallId, pending.tool, input.answer)];
+			return [newAnswerResult(input.toolCallId, pending.tool, withTypedDontKnow(input.answer))];
 		}
 		case "continue":
 			return dismissalConclusion(record);
@@ -291,7 +300,23 @@ export function failedResponseAtEnd(messages: readonly LhMessage[]): Extract<LhM
  * learner input rather than a retry using a changed context. */
 export function endsInFailedTurn(messages: readonly LhMessage[]): boolean {
 	const { ids, before } = failedTail(messages);
-	return ids.size > 0 && before !== undefined && before.role !== "assistant";
+	return (ids.size > 0 && before !== undefined && before.role !== "assistant") || endsUnanswered(messages);
+}
+
+/** What the learner reads when their message's reply never came (a restart or crash mid-turn). */
+export const INTERRUPTED_REPLY_MESSAGE = "The reply was interrupted. Try again.";
+
+/** THE VISIBLE-REPLY INVARIANT, record side (8 Nov 2026): the record ends in the learner's own message with no reply
+ * after it. Read only while no turn runs (callers check), this means the reply was lost (a server restart, a crash
+ * before the turn started): the learner gets the banner and Retry, which continues from the saved message. An answer
+ * to a question (a toolResult tail) is not this case: needsContinuation resumes those on its own. */
+export function endsUnanswered(messages: readonly LhMessage[]): boolean {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i]!;
+		if (m.role === "custom" && m.customType === "plan-block") continue;
+		return m.role === "user";
+	}
+	return false;
 }
 
 /** The ids omitted ONLY from the retry's temporary agent history.
@@ -304,6 +329,8 @@ export function endsInFailedTurn(messages: readonly LhMessage[]): boolean {
  * Retry without changing compaction itself. */
 export function retryDrops(messages: readonly LhMessage[]): Set<string> {
 	const { ids, before } = failedTail(messages);
+	// An unanswered message drops nothing: the retry simply runs the turn from it.
+	if (ids.size === 0 && endsUnanswered(messages)) return new Set();
 	if (ids.size === 0) {
 		const failure = failedResponseAtEnd(messages);
 		if (failure) {

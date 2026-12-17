@@ -91,11 +91,13 @@ test("phaseAt3: the tag is the seam — natural text and untagged questions neve
 	]);
 	assert.equal(plainText, "plan", "only a nodeId-tagged quiz flips the seam — text and ad-hoc checks never do");
 
-	const taggedOutOfOrder = phaseAt3([
+	// 12 Nov (opening policy, item 3): a chat started in a course is the teacher's from turn one, with no probe_done; only the
+	// teacher has the tagged tools, so its first tagged question is where teaching starts (core/chat-role.ts).
+	const bornTeaching = phaseAt3([
 		user("teach me"),
-		assistantQuiz({ question: "q", nodeId: "n1", correctAnswer: "a" }), // before probe_done
+		assistantQuiz({ question: "q", nodeId: "n1", correctAnswer: "a" }),
 	]);
-	assert.equal(taggedOutOfOrder, "probe", "the chain never skips");
+	assert.equal(bornTeaching, "teach", "a chat born the teacher's reaches teaching at its first tagged question");
 });
 
 test("phaseAt3: a mere probe_done CALL (input-available, not yet concluded) keeps the probe open", () => {
@@ -108,14 +110,15 @@ test("phaseAt3 and phaseTimeline: explicit probe refusals never advance the UI p
 	const errored = assistantTool("probe_done", "output-error", { ok: true });
 	const tagged = assistantQuiz({ nodeId: "n1" });
 	const clean = assistantTool("probe_done", "output-available", { ok: true });
-	const messages = [refused, errored, tagged, clean, tagged];
-	assert.equal(phaseAt3(messages, 2), "probe");
-	assert.deepEqual(phaseTimeline(messages), ["probe", "probe", "probe", "plan", "teach"]);
+	const messages = [refused, errored, clean, tagged];
+	assert.equal(phaseAt3(messages, 1), "probe");
+	assert.deepEqual(phaseTimeline(messages), ["probe", "probe", "plan", "teach"]);
 });
 
-test("phaseAt3: legacy transcripts without probe_done read as probe (no backwards compat — data wiped)", () => {
-	const legacy = phaseAt3([user("teach me lacan"), assistantTool("plan_init", "output-available", PLAN_OK)]);
-	assert.equal(legacy, "probe", "plan_init alone never flips a phase post-split");
+test("phaseAt3: a transcript with no probe_done is the teacher's; its plan_init ends the probe (12 Nov opening policy)", () => {
+	assert.equal(phaseAt3([user("teach me lacan")]), "probe");
+	const born = phaseAt3([user("teach me lacan"), assistantTool("plan_init", "output-available", PLAN_OK)]);
+	assert.equal(born, "plan", "only the teacher has plan_init, so it ends the probe phase");
 });
 
 test("phaseTimeline: folds messages into phase spans for the dividers", () => {
@@ -183,12 +186,8 @@ test("phaseAt3Lh (native fold): probe→plan at the clean probe_done result; pla
 
 	assert.equal(phaseAt3Lh([call, done, untagged]), "plan", "an untagged quiz call never starts teaching");
 	assert.equal(phaseAt3Lh([call, done, tagged]), "teach", "the tagged quiz CALL is the seam");
-	assert.equal(phaseAt3Lh([tagged]), "probe", "the chain never skips (tag before probe_done)");
-	assert.equal(
-		phaseAt3Lh([call, toolResult("probe_done", true), tagged]),
-		"probe",
-		"an ERRORED probe_done concludes nothing",
-	);
+	assert.equal(phaseAt3Lh([tagged]), "teach", "a chat born the teacher's (no probe_done) teaches at its first tagged question");
+	assert.equal(phaseAt3Lh([call, toolResult("probe_done", true), untagged]), "probe", "an ERRORED probe_done concludes nothing");
 	// The two folds agree on the same settled transcript (the view projection
 	// of the tagged call carries its arguments as the part input).
 	assert.equal(
@@ -228,4 +227,45 @@ test("phaseAt3 + phaseAt3Lh: a tagged explain CALL is the plan→teach seam too"
 		]),
 		"the two folds agree on the explain mechanic",
 	);
+});
+
+/** An assistant message that speaks (prose, no tool). */
+function assistantText(text: string): LhViewMessage {
+	return { id: `a_text_${text}`, role: "assistant", parts: [{ type: "text", text }] as never };
+}
+
+test("phaseAt3: a prose lesson after the learner answers the plan reads Teaching, not Planning", () => {
+	const base = [
+		user("teach me"),
+		assistantTool("probe_done", "output-available", DONE_ASSESSMENT),
+		assistantTool("plan_init", "output-available", PLAN_OK),
+	];
+	assert.equal(phaseAt3([...base, assistantText("Here is the plan")]), "plan", "presenting the plan is still planning");
+	assert.equal(phaseAt3([...base, user("go ahead")]), "plan", "the learner's reply alone is not teaching");
+	assert.equal(phaseAt3([...base, user("go ahead"), assistantText("Let's start with limits.")]), "teach");
+	assert.equal(phaseAt3([...base, user("go ahead"), assistantTool("plan_init", "output-available", PLAN_OK)]), "plan", "a redrawn plan is not teaching");
+	assert.deepEqual(phaseTimeline([...base, user("go ahead"), assistantText("Let's start.")]), ["probe", "plan", "plan", "plan", "teach"]);
+});
+
+test("phaseAt3 + phaseAt3Lh: a lesson the learner already asked for teaches at the first question after the plan, even untagged (concept lesson)", () => {
+	const view = [
+		assistantTool("probe_done", "output-available", DONE_ASSESSMENT),
+		user("Teach me \"TLB\" from my own course material"),
+		{ id: "a_plan_q", role: "assistant", parts: [
+			{ type: "tool-plan_init", state: "output-available", output: PLAN_OK },
+			{ type: "tool-ask_user_question", state: "input-available", input: { question: "q" } },
+		] } as unknown as LhViewMessage,
+	];
+	assert.equal(phaseAt3(view), "teach");
+	// Without a request before the plan, a question after the plan is only the confirmation: still planning.
+	assert.equal(phaseAt3([view[0]!, view[2]!]), "plan");
+	const lh = (content: unknown, role = "assistant", extra = {}) => ({ id: Math.random().toString(36), role, content, ...extra }) as never;
+	const native = [
+		lh([{ type: "toolCall", id: "c1", name: "probe_done", arguments: DONE_ASSESSMENT }]),
+		{ id: "r1", role: "toolResult", toolCallId: "c1", toolName: "probe_done", content: [], details: { ok: true }, isError: false } as never,
+		lh("Teach me TLB", "user"),
+		lh([{ type: "toolCall", id: "c2", name: "plan_init", arguments: {} }]),
+		lh([{ type: "toolCall", id: "c3", name: "ask_user_question", arguments: { question: "q" } }]),
+	];
+	assert.equal(phaseAt3Lh(native), "teach");
 });

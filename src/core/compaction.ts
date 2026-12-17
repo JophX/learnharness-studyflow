@@ -380,15 +380,15 @@ export function buildCompactionPrompt(input: {
 }): string {
 	const planSection =
 		input.planTreeText ?? "No plan tree exists in this session (nothing was persisted).";
-	return `You are compacting the earlier part of a tutoring session — writing the summary your future self will read INSTEAD of that transcript. Everything before the cut is replaced by what you write; everything after stays verbatim. The learner's transcript below labels the learner as [LEARNER], the tutoring agent as [TUTOR], tool traffic as [RESULT …]/[SYSTEM NOTE].
+	return `You are compacting the earlier part of a tutoring session. You write the summary your future self will read INSTEAD of that transcript: everything before the cut is replaced by what you write, everything after stays verbatim. The tutor that reads it must be able to carry on as if it had been there, so what you leave out is gone for good. The learner's transcript below labels the learner as [LEARNER], the tutoring agent as [TUTOR], tool traffic as [RESULT …]/[SYSTEM NOTE].
 
 Write the summary with EXACTLY these sections, in this order:
 
 ## The learner's understanding
-The most detailed picture you can give of what this learner knows and how that EVOLVED across the session: what they answered and how well (quiz outcomes, correct reasoning, mistakes), their stated or displayed confidence, misconceptions that surfaced, which were corrected and which still stand. This section carries the most weight — future teaching decisions hang on it.
+The most detailed picture you can give of what this learner knows and how that EVOLVED across the session: what they answered and how well (quiz outcomes, correct reasoning, mistakes), their stated or displayed confidence, misconceptions that surfaced, which were corrected and which still stand. Name each idea and say where the learner stands on it: held, shaky, wrong (and what they believe instead), not yet touched. Quote the learner's own words for a misconception or a good insight ("said: 'a hit costs one read, a miss costs one read'"), because the tutor will build on their wording. This section carries the most weight: future teaching decisions hang on it.
 
 ## The teaching arc
-How the session progressed: what was covered and in what order, which explanations landed and which didn't, how the learner responded, where the momentum went. Include probe-phase findings if present.
+How the session progressed: what was covered and in what order, which explanations landed and which didn't (and what finally worked), how the learner responded, where the momentum went. Include probe-phase findings if present. Include how the learner prefers to be taught if the session showed it (short turns, worked examples first, impatience with recaps).
 
 ## The plan dependency tree
 Reproduce the session's current plan tree verbatim from the structure below — do not drop nodes, edges, or statuses.
@@ -396,9 +396,20 @@ Reproduce the session's current plan tree verbatim from the structure below — 
 ${planSection}
 
 ## The current moment
-What is happening RIGHT NOW at the cut: any question or problem awaiting the learner's answer, any commitment the agent has made that a later turn must honor, and the immediate next step.
+What is happening RIGHT NOW at the cut: any question or problem awaiting the learner's answer (quote it exactly, with its options), any commitment the agent has made that a later turn must honor ("I said we would do the TLB example next"), and the immediate next step.
 
-Rules: no praise, no filler, no speculation beyond the transcript. Every claim about the learner must be traceable to what they actually said or answered. Keep every identifier (proposition ids, node ids, file paths) exact.
+## Shape and examples
+
+A good line for the first section: "TLB: holds that a hit skips the page walk; wrong that a miss costs one extra read (believes 1, it is 4); has not yet seen why the page number, not the address, is the key." A bad line: "The learner is making good progress on memory topics." (no idea, no state, nothing to act on).
+
+## Rules
+
+- No praise, no filler, no speculation beyond the transcript. Every claim about the learner must be traceable to what they actually said or answered; if the evidence is one answer, say it is one answer.
+- Keep every identifier (proposition ids, node ids, file paths, question ids) exact.
+- When an earlier summary of this session appears inside the transcript, fold it in: carry its still-true content forward in your own sections and drop what the later transcript superseded. Never write "as before" or point at a summary that will no longer exist.
+- Do not turn a learner's wrong answer into the right one, and do not record as understood anything the learner only heard and never used.
+- If a section has nothing to report, write one line saying so; never invent content to fill it.
+- Write only the summary: no preamble, no closing remark, no mention that you are summarizing.
 
 TRANSCRIPT TO SUMMARIZE:
 

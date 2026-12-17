@@ -344,6 +344,41 @@ test("text scenario streams start, text_start, text_delta…, text_end, done(sto
 	await assertCleanedUp(getOnlyCall(calls));
 });
 
+// 8 Nov: Haiku ended a first turn with thinking only; the CLI nudged it itself and the real reply came in the same
+// query, but the turn had already finished on the empty end, so the learner's message got no answer.
+const thinkingOnlyEnd = [
+	streamEvent({ type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 1 } } }),
+	streamEvent({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } }),
+	streamEvent({ type: "content_block_stop", index: 0 }),
+	streamEvent({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 586 } }),
+	streamEvent({ type: "message_stop" }),
+];
+const resultLine = JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "" });
+
+test("an end with no visible output waits for the CLI's own retry in the same query", async (t) => {
+	const { events } = await runScenario(t, [
+		...thinkingOnlyEnd,
+		streamEvent({ type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 1 } } }),
+		streamEvent({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "A missed week is recoverable." } }),
+		streamEvent({ type: "content_block_stop", index: 0 }),
+		streamEvent({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } }),
+		streamEvent({ type: "message_stop" }),
+		resultLine,
+	]);
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done", `ended with ${done.type}`);
+	assert.equal(done.reason, "stop");
+	assert.deepEqual(done.message.content.filter((b) => b.type === "text"), [{ type: "text", text: "A missed week is recoverable." }]);
+});
+
+test("an empty end the CLI does not retry still ends at the query's result", async (t) => {
+	const { events } = await runScenario(t, [...thinkingOnlyEnd, resultLine]);
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done", `ended with ${done.type}`);
+	assert.equal(done.reason, "stop");
+});
+
 test("thinking deltas map to thinking_*", async (t) => {
 	const { events } = await runScenario(t, [
 		streamEvent({ type: "message_start", message: { usage: { input_tokens: 3, output_tokens: 1 } } }),
@@ -394,28 +429,6 @@ test("tool scenario ends with toolcall_end (Claude's tool_use id, unprefixed nam
 	assert.deepEqual(done.message.content, [toolCallEnd.toolCall]);
 });
 
-test("unsupported native tool intent fails without exposing executable calls", async (t) => {
-	const { events } = await runScenario(t, [
-		streamEvent({ type: "message_start", message: { usage: {} } }),
-		streamEvent({
-			type: "content_block_start",
-			index: 0,
-			content_block: { type: "tool_use", id: "toolu_a", name: "mcp__learnharness__nope", input: {} },
-		}),
-		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path": ' } }),
-		streamEvent({ type: "content_block_stop", index: 0 }),
-		streamEvent({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_b", name: "Bash", input: {} } }),
-		streamEvent({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"command":"ls"}' } }),
-		streamEvent({ type: "content_block_stop", index: 1 }),
-		streamEvent({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: {} }),
-		streamEvent({ type: "message_stop" }),
-		HOLD,
-	]);
-
-	assert.equal(events.some((event) => event.type === "toolcall_end"), false);
-	assert.match(getErrorMessage(events) ?? "", /unsupported native tool/);
-});
-
 function bareToolUse(index: number, toolUse: ToolUse): string[] {
 	return [
 		streamEvent({ type: "content_block_start", index, content_block: { type: "tool_use", id: toolUse.id, name: toolUse.name, input: {} } }),
@@ -449,6 +462,26 @@ test("a harness tool called by its bare name is left to the CLI, and the prefixe
 	const reply = await runTurn(streamFunction, [HI, toolMessage, toToolResult(retry, "contents of a")]);
 	assert.equal(getText(reply), "contents of a");
 	await assertCleanedUp(getOnlyCall(calls));
+});
+
+test("a CLI-native tool call (WebSearch) is left to the CLI instead of failing the turn", async (t) => {
+	const native: ToolUse = { id: "toolu_native_ws", name: "WebSearch", arguments: { query: "x" } };
+	const { runClaude } = createFakeRun(t, [
+		streamEvent({ type: "message_start", message: { usage: {} } }),
+		...bareToolUse(0, native),
+		streamEvent({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: {} }),
+		streamEvent({ type: "message_stop" }),
+		rejectBareCall(native),
+		streamEvent({ type: "message_start", message: { usage: {} } }),
+		streamEvent({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "answer" } }),
+		streamEvent({ type: "content_block_stop", index: 0 }),
+		streamEvent({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }),
+		streamEvent({ type: "message_stop" }),
+		REPLY,
+	]);
+	const reply = await runTurn(createClaudeCodeStreamFunction(runClaude), [HI]);
+	assert.match(getText(reply), /answer/);
 });
 
 test("a bare harness call beside a prefixed one admits only the prefixed call", async (t) => {
@@ -544,8 +577,6 @@ test("a bare-only rejection may finish with ordinary text instead of an MCP retr
 	const bare: ToolUse = { id: "toolu_bare_before_failure", name: "read", arguments: { path: "a" } };
 	const retry: ToolUse = { ...bare, id: "toolu_retry_before_failure" };
 	const failures = [
-		{ name: "an unknown native Bash call", lines: toBareToolUseMessage([{ ...retry, name: "Bash" }]), error: /unsupported native tool/ },
-		{ name: "a bare tool absent from the current declarations", lines: toBareToolUseMessage([{ ...retry, name: "send_to_user" }]), error: /unsupported native tool/ },
 		{ name: "an empty tool-use batch in the next message", lines: toToolUseMessage([]), error: /invalid tool batch/ },
 		{ name: "duplicate corrected intent IDs", lines: toToolUseMessage([retry, retry]), error: /invalid tool batch/ },
 		{ name: "a prefixed retry with no MCP request", lines: [...toToolUseMessage([retry]), exitWith(1, "")], error: /exited with code 1/ },
@@ -565,15 +596,6 @@ test("a bare-only rejection may finish with ordinary text instead of an MCP retr
 		await assertCleanedUp(getOnlyCall(calls));
 	});
 }
-
-test("a bare name from a removed tool is not tolerated when no tools are declared", async (t) => {
-	const bare: ToolUse = { id: "toolu_removed_read", name: "read", arguments: {} };
-	const { runClaude, calls } = createFakeRun(t, [...toBareToolUseMessage([bare]), HOLD]);
-	const events = await collectEvents(createClaudeCodeStreamFunction(runClaude)(getModel(), normalizeContext({ messages: [HI], tools: [] })));
-	assert.match(getErrorMessage(events) ?? "", /unsupported native tool/);
-	assert.equal(events.some((event) => event.type === "toolcall_end"), false);
-	await assertCleanedUp(getOnlyCall(calls));
-});
 
 test("cancellation after a bare-only rejection aborts the wait and cleans up the process", async (t) => {
 	const bare: ToolUse = { id: "toolu_bare_cancelled", name: "read", arguments: {} };
@@ -752,7 +774,7 @@ test("cwd is an empty temp dir; prompt and mcp config live in a separate private
 	assert.ok(!privateDir.startsWith(call.cwd + sep));
 	assert.equal(dirname(getFlagValue(call.args, "--mcp-config")), privateDir);
 	assert.equal(call.systemPrompt, "You are a tutor.");
-	assert.equal(call.mcpConfigMode, 0o600);
+	if (process.platform !== "win32") assert.equal(call.mcpConfigMode, 0o600); // POSIX modes only
 
 	const mcpConfig = JSON.parse(call.mcpConfig) as { mcpServers: Record<string, { url: string }> };
 	assert.match(mcpConfig.mcpServers.learnharness?.url ?? "", /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
@@ -789,6 +811,15 @@ for (const inherited of [undefined, "0", "1"]) test(`spawn pins the memory switc
 		outputStyle: "default",
 		env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
 	}, "inline settings pin only the memory switch, leaving unrelated user settings available");
+});
+
+// Guard (7 Nov): a whole course plan was cut off at the CLI's default 32k output cap ("last stop: length").
+test("spawn raises the CLI's output cap to 64k unless the user set one", async (t) => {
+	const saved = process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS;
+	t.after(() => { if (saved === undefined) delete process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS; else process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = saved; });
+	delete process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS;
+	const { calls } = await runScenario(t, readFixtureLines("text.jsonl"));
+	assert.equal(getOnlyCall(calls).env.CLAUDE_CODE_MAX_OUTPUT_TOKENS, "64000");
 });
 
 test("a held process remains reusable when the overridden inherited memory switch changes", async (t) => {
@@ -873,12 +904,12 @@ test("writes one user prompt after local-only control initialization and summary
 	assert(lines.slice(3).every((line) => JSON.parse(line).request.detail === "summary"));
 });
 
-test("parseCliLine ignores non-JSON, system, rate-limit and successful result lines", () => {
+test("parseCliLine ignores non-JSON, system and rate-limit lines; a successful result marks the query done", () => {
 	assert.equal(parseCliLine("not json"), null);
 	assert.equal(parseCliLine("null"), null);
 	assert.equal(parseCliLine('{"type":"system","subtype":"init"}'), null);
 	assert.equal(parseCliLine('{"type":"rate_limit_event"}'), null);
-	assert.equal(parseCliLine('{"type":"result","is_error":false,"result":"hello there"}'), null);
+	assert.deepEqual(parseCliLine('{"type":"result","is_error":false,"result":"hello there"}'), { type: "resultDone" });
 	assert.equal(parseCliLine('{"type":"assistant","error":null,"message":{"content":[{"type":"text","text":"hello there"}]}}'), null);
 });
 
@@ -973,7 +1004,7 @@ test("unadmitted tool intent never becomes an executable call", async (t) => {
 	await assertCleanedUp(getOnlyCall(calls));
 });
 
-test("a CLI-rejected malformed call is not exposed for execution", async (t) => {
+test("a CLI-rejected malformed call is not executed, and the model may retry", async (t) => {
 	const { runClaude, calls } = createFakeRun(t, [
 		streamEvent({ type: "message_start", message: { usage: {} } }),
 		streamEvent({
@@ -986,12 +1017,31 @@ test("a CLI-rejected malformed call is not exposed for execution", async (t) => 
 		streamEvent({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: {} }),
 		streamEvent({ type: "message_stop" }),
 		JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_bad_json", is_error: true, content: "invalid arguments" }] } }),
-		HOLD,
+		REPLY,
 	]);
 
 	const events = await collectEvents(createClaudeCodeStreamFunction(runClaude)(getModel(), normalizeContext({ messages: [HI], tools: [READ_TOOL] })));
 	assert.equal(events.some((event) => event.type === "toolcall_end"), false);
-	assert.match(getErrorMessage(events) ?? "", /refused.*before MCP admission/);
+	assert.equal(events.at(-1)?.type, "done");
+	await assertCleanedUp(getOnlyCall(calls));
+});
+
+// Guard (7 Nov): a first lesson died with "refused a harness tool call before MCP admission" and no clue why. It still
+// fails closed, and the error names the tool and the CLI's reason.
+test("a CLI-refused call fails closed and names the tool and the CLI's reason", async (t) => {
+	const { runClaude, calls } = createFakeRun(t, [
+		streamEvent({ type: "message_start", message: { usage: {} } }),
+		streamEvent({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_refused", name: "mcp__learnharness__read", input: {} } }),
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path": "a"}' } }),
+		streamEvent({ type: "content_block_stop", index: 0 }),
+		streamEvent({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: {} }),
+		streamEvent({ type: "message_stop" }),
+		JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_refused", is_error: true, content: [{ type: "text", text: "InputValidationError: path must be string" }] }] } }),
+		HOLD,
+	]);
+	const events = await collectEvents(createClaudeCodeStreamFunction(runClaude)(getModel(), normalizeContext({ messages: [HI], tools: [READ_TOOL] })));
+	assert.equal(events.some((event) => event.type === "toolcall_end"), false);
+	assert.match(getErrorMessage(events) ?? "", /refused.*before MCP admission \(read: InputValidationError: path must be string\)/);
 	await assertCleanedUp(getOnlyCall(calls));
 });
 
@@ -1137,7 +1187,7 @@ test("output after MCP admission fails continuation instead of silently replayin
 	await assertCleanedUp(getOnlyCall(calls));
 });
 
-test("normal completion escalates termination when the child ignores SIGTERM", async (t) => {
+test("normal completion escalates termination when the child ignores SIGTERM", { skip: process.platform === "win32" && "Windows has no SIGTERM: child.kill() terminates unconditionally, so there is nothing to escalate" }, async (t) => {
 	const { events, calls } = await runScenario(t, [JSON.stringify({ fake: "ignore-term" }), ...readFixtureLines("text.jsonl"), HOLD]);
 	assert.equal(getLastEvent(events).type, "done");
 	await assertCleanedUp(getOnlyCall(calls));
@@ -1292,4 +1342,74 @@ for (const sharedIdentity of [false, true]) test(`two concurrent stream owners k
 	assert.equal(getText(replyTwo), "from two");
 	assert.equal(one.calls.length, 1);
 	assert.equal(two.calls.length, 1);
+});
+
+// 7 Nov: a lesson died with "refused a harness tool call before MCP admission". The teacher called `quiz` (a tool only some
+// sessions declare; this one has `explain`) beside `plan_init`. The CLI answers an undeclared name itself, so the call must be
+// dropped like a bare name, not fail the turn. A DECLARED tool the CLI refuses still fails closed (test above).
+test("an undeclared tool beside a declared one admits only the declared call, and the CLI's rejection is not a failure", async (t) => {
+	const unknown: ToolUse = { id: "toolu_undeclared_mixed", name: "quiz", arguments: { nodeId: "a" } };
+	const real: ToolUse = { id: "toolu_declared_mixed", name: "read", arguments: { path: "a" } };
+	const message = toToolUseMessage([real, unknown]);
+	const { runClaude, calls } = createFakeRun(t, [
+		...message,
+		callTool(real),
+		rejectBareCall(unknown),
+		REPLY,
+	]);
+	const streamFunction = createClaudeCodeStreamFunction(runClaude);
+	const toolMessage = await runTurn(streamFunction, [HI]);
+
+	assert.deepEqual(toolMessage.content, [{ type: "toolCall", id: real.id, name: "read", arguments: { path: "a" } }]);
+	const reply = await runTurn(streamFunction, [HI, toolMessage, toToolResult(real, "contents of a")]);
+	assert.equal(getText(reply), "contents of a");
+	await assertCleanedUp(getOnlyCall(calls));
+});
+
+test("a message of only undeclared tools is left to the CLI, and the corrected call is admitted", async (t) => {
+	const unknown: ToolUse = { id: "toolu_undeclared_only", name: "quiz", arguments: {} };
+	const retry: ToolUse = { id: "toolu_undeclared_retry", name: "read", arguments: { path: "a" } };
+	const { runClaude, calls } = createFakeRun(t, [
+		...toToolUseMessage([unknown]), rejectBareCall(unknown),
+		...toToolUseMessage([retry]), callTool(retry), REPLY,
+	]);
+	const streamFunction = createClaudeCodeStreamFunction(runClaude);
+	const toolMessage = await runTurn(streamFunction, [HI]);
+
+	assert.deepEqual(toolMessage.content, [{ type: "toolCall", id: retry.id, name: "read", arguments: { path: "a" } }]);
+	const reply = await runTurn(streamFunction, [HI, toolMessage, toToolResult(retry, "contents of a")]);
+	assert.equal(getText(reply), "contents of a");
+	await assertCleanedUp(getOnlyCall(calls));
+});
+
+const isAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+test("a CLI that goes silent fails the turn plainly and its whole process tree dies, leaving nothing running", async (t) => {
+	const pidFile = join(mkdtempSync(join(tmpdir(), "claude-quiet-test-")), "grandchild.pid");
+	t.after(() => rmSync(dirname(pidFile), { recursive: true, force: true }));
+	const before = process.env.LH_STREAM_QUIET_MS;
+	process.env.LH_STREAM_QUIET_MS = "1000";
+	t.after(() => { if (before === undefined) delete process.env.LH_STREAM_QUIET_MS; else process.env.LH_STREAM_QUIET_MS = before; });
+
+	const started = Date.now();
+	const { events, calls } = await runScenario(t, [JSON.stringify({ fake: "grandchild", pidFile }), HOLD]);
+	const elapsed = Date.now() - started;
+
+	assert.equal(getErrorMessage(events), "The model process went silent for 1 s and was stopped.");
+	assert.ok(elapsed >= 900 && elapsed < 8000, `failed after ${elapsed} ms`);
+	const grandchild = Number(readFileSync(pidFile, "utf8"));
+	const child = getOnlyCall(calls).child;
+	assert.ok(child.pid);
+	for (let i = 0; i < 100 && (isAlive(grandchild) || isAlive(child.pid)); i++) await sleep(50);
+	assert.equal(isAlive(child.pid), false, "child still alive");
+	assert.equal(isAlive(grandchild), false, "grandchild still alive");
+});
+
+test("a normal turn finishes without the silence watchdog failing it", async (t) => {
+	const before = process.env.LH_STREAM_QUIET_MS;
+	process.env.LH_STREAM_QUIET_MS = "1500";
+	t.after(() => { if (before === undefined) delete process.env.LH_STREAM_QUIET_MS; else process.env.LH_STREAM_QUIET_MS = before; });
+	const { events } = await runScenario(t, readFixtureLines("text.jsonl"));
+	assert.equal(getLastEvent(events).type, "done");
+	await sleep(1800); // past the limit: a watchdog left armed would fire now (and keep the process alive)
 });

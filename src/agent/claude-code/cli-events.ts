@@ -15,7 +15,9 @@ export type CliEvent =
 	| { type: "messageStop" }
 	| { type: "assistantError"; error: string; text: string }
 	| { type: "resultError"; text: string }
-	| { type: "toolResults"; ids: string[] };
+	/** The CLI finished the query (its own retries included). */
+	| { type: "resultDone" }
+	| { type: "toolResults"; ids: string[]; /** What the CLI answered for each id (an error when it refused the call itself). */ texts: string[] };
 
 type RawUsage = {
 	input_tokens?: number | null;
@@ -174,12 +176,14 @@ export function parseCliLine(text: string): CliEvent | null {
 
 		case "user": {
 			const blocks = Array.isArray(line.message?.content) ? line.message.content : [];
-			const ids = blocks.flatMap((block) => block.type === "tool_result" && typeof block.tool_use_id === "string" ? [block.tool_use_id] : []);
-			return ids.length ? { type: "toolResults", ids } : null;
+			const results = blocks.filter((block) => block.type === "tool_result" && typeof block.tool_use_id === "string");
+			const ids = results.map((block) => block.tool_use_id as string);
+			const texts = results.map((block) => { const c = (block as { content?: unknown }).content; return typeof c === "string" ? c : Array.isArray(c) ? c.map((x: { text?: unknown }) => (typeof x?.text === "string" ? x.text : "")).join(" ") : ""; });
+			return ids.length ? { type: "toolResults", ids, texts } : null;
 		}
 
 		case "result":
-			if (line.is_error !== true) return null;
+			if (line.is_error !== true) return { type: "resultDone" };
 			return { type: "resultError", text: getResultErrorText(line) };
 
 		default:

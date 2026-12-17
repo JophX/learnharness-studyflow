@@ -27,7 +27,7 @@ import type {
 	ModelSlot,
 	RoleModelOverride,
 } from "../core/settings.ts";
-import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, MODEL_SLOTS } from "../core/settings.ts";
+import { SESSION_ROLES, type SessionRole, BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, MODEL_SLOTS } from "../core/settings.ts";
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
 import { isDictationLanguage } from "../core/dictation.ts";
@@ -82,7 +82,7 @@ function asRecord(body: unknown): Record<string, unknown> | null {
 	return body as Record<string, unknown>;
 }
 
-/** general: { autoUpdate?: boolean } */
+/** general: { autoUpdate?: boolean, naturalVoice?: boolean, lookInDownloads?: boolean } */
 export function parseGeneralSettingsBody(body: unknown): SettingsBodyResult<GeneralSettings> {
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
@@ -92,6 +92,18 @@ export function parseGeneralSettingsBody(body: unknown): SettingsBodyResult<Gene
 			return { ok: false, error: "autoUpdate must be a boolean" };
 		}
 		settings.autoUpdate = raw.autoUpdate;
+	}
+	if (raw.naturalVoice !== undefined) {
+		if (typeof raw.naturalVoice !== "boolean") {
+			return { ok: false, error: "naturalVoice must be a boolean" };
+		}
+		settings.naturalVoice = raw.naturalVoice;
+	}
+	if (raw.lookInDownloads !== undefined) {
+		if (typeof raw.lookInDownloads !== "boolean") {
+			return { ok: false, error: "lookInDownloads must be a boolean" };
+		}
+		settings.lookInDownloads = raw.lookInDownloads;
 	}
 	return { ok: true, settings };
 }
@@ -169,6 +181,19 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 		}
 		if (Object.keys(parsed).length) settings.models = parsed;
 	}
+	if (raw.sessionRoles !== undefined) {
+		const roles = asRecord(raw.sessionRoles);
+		if (!roles) return { ok: false, error: "sessionRoles must be an object" };
+		const known = SESSION_ROLES as readonly string[];
+		const parsed: NonNullable<AgentSettings["sessionRoles"]> = {};
+		for (const [role, value] of Object.entries(roles)) {
+			if (!known.includes(role)) return { ok: false, error: `unknown session role "${role}" (supported: ${known.join(", ")})` };
+			const override = parseRoleOverride(value, role);
+			if (!override.ok) return { ok: false, error: override.error };
+			if (Object.keys(override.override).length) parsed[role as SessionRole] = override.override;
+		}
+		if (Object.keys(parsed).length) settings.sessionRoles = parsed;
+	}
 	const tools = parseBooleanMap(raw.tools, "tools");
 	if (tools.error) return { ok: false, error: tools.error };
 	if (tools.map) {
@@ -210,6 +235,15 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 			return { ok: false, error: "graphTools.enabled must be a boolean" };
 		}
 		settings.graphTools = graphTools.enabled === undefined ? {} : { enabled: graphTools.enabled };
+	}
+	// The claims check (11 Nov 2026): same strict shape as graphTools. Absent = ON.
+	if (raw.claimsCheck !== undefined) {
+		const claimsCheck = asRecord(raw.claimsCheck);
+		if (!claimsCheck) return { ok: false, error: "claimsCheck must be an object" };
+		if (claimsCheck.enabled !== undefined && typeof claimsCheck.enabled !== "boolean") {
+			return { ok: false, error: "claimsCheck.enabled must be a boolean" };
+		}
+		settings.claimsCheck = claimsCheck.enabled === undefined ? {} : { enabled: claimsCheck.enabled };
 	}
 	if (raw.fileAccess !== undefined) {
 		const parsed = parseFileAccessSettings(raw.fileAccess);

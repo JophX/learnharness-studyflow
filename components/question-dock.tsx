@@ -1,20 +1,34 @@
 "use client";
 
+import { stripInlineMarkdown } from "@/src/core/plain-preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
+import { useDictationActive } from "@/components/dictation-state";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { PathInput } from "@/components/path-input";
+import { TopicTag } from "@/components/course-check-map";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { cn } from "@/lib/utils";
+import { ReadAloudButton, speechSynthesisAvailable, useReadAloud } from "@/components/read-aloud";
+import { formLead, questionSpeech } from "@/lib/auto-read";
+import { OrderList, PictureCards, PointChips, PointFigure, QuestionFigure, type FormOption } from "@/components/question-forms";
 import {
 	buildAnswer,
+	coerceCorrectAnswer,
+	moveRow,
+	parseSpokenChoice,
+	parseSpokenOrder,
+	spokenChoiceBack,
+	type SpokenChoice,
+	resolveOrder,
+	shuffleItems,
 	repairMathForDisplay,
 	normalizeQuizType,
-	CONFIDENCE_STOPS,
-	DEFAULT_CONFIDENCE_INDEX,
+	CONFIDENCE_LEVELS,
+	confidenceLevelValue,
 	emptyDockSelection,
 	normalizeOptions,
 	resolveCorrect,
@@ -38,7 +52,6 @@ import {
 	type SelectMode,
 	type Phase3,
 } from "@/src/core";
-import { CONFIDENCE_COLORS, confidenceRailStyle } from "@/components/confidence-rail";
 
 /**
  * The question dock — a pending quiz/ask REPLACES the chat composer: the
@@ -97,6 +110,8 @@ export interface QuestionDockProps {
 	 *  and say so in the hint row. The server registry is the real gate;
 	 *  this is the affordance. */
 	compactionRunning?: boolean;
+	/** The course check: the question's course topic in plain words (components/course-check-map.tsx), shown beside its kind. */
+	topic?: string;
 }
 
 export function QuestionDock({
@@ -113,6 +128,7 @@ export function QuestionDock({
 	phase = "probe",
 	dictationClaim = true,
 	compactionRunning = false,
+	topic,
 }: QuestionDockProps) {
 	// The probe-phase names (owner, 2026-10-09) canonicalize onto their
 	// teach twins for every dock concern — parse dispatch, labels, kinds:
@@ -123,7 +139,7 @@ export function QuestionDock({
 	// The chip's display name carries the tool's OWN name (owner
 	// 2026-10-09): probe-phase questions label Probe/Recall in the
 	// composer; teach tools keep the standing labels.
-	const toolLabel = toolName === "probe" ? "Probe" : toolName === "recall" ? "Recall" : undefined;
+	const toolLabel = toolName === "probe" ? "Check" : toolName === "recall" ? "Recall" : undefined;
 	// Parse, don't cast (src/core/tool-parts.ts): the model authored this
 	// input, and only the schema the tool declared vouches for its shape.
 	// The dock mounts on input-available parts (already validated at the
@@ -165,6 +181,7 @@ export function QuestionDock({
 					onEscape={onEscape}
 					dictationClaim={dictationClaim}
 					compactionRunning={compactionRunning}
+					topic={topic}
 				/>
 			</div>
 		</>
@@ -173,7 +190,7 @@ export function QuestionDock({
 
 /** A plain-text teaser of a question for the collapsed bar: unwrap math, flatten common LaTeX. */
 function teaserText(q: string): string {
-	return repairMathForDisplay(q)
+	return stripInlineMarkdown(repairMathForDisplay(q))
 		.replace(/\\\(([\s\S]*?)\\\)/g, "$1") // \(...\) inline math
 		.replace(/\\\[([\s\S]*?)\\\]/g, "$1") // \[...\] display math
 		.replace(/\$\$?([^$]*)\$\$?/g, "$1") // standard $...$/$$...$$ math
@@ -221,7 +238,7 @@ export function QuestionDockBar({
 				</span>
 				<span className="min-w-0 flex-1">
 					<span className="block text-sm font-medium">Check your understanding</span>
-					<span className="block truncate text-xs text-muted-foreground">{teaserText(question)}</span>
+					<span className="line-clamp-4 text-sm text-muted-foreground">{teaserText(question)}</span>
 				</span>
 				<span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
 					Open <ChevronRightIcon className="size-3.5" />
@@ -236,7 +253,7 @@ export function QuestionDockBar({
 			onClick={onExpand}
 			className="dock-variant flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40"
 		>
-			<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<span className="shrink-0 text-xs font-medium text-muted-foreground">
 				{label ??
 							toolLabel ??
 							(toolName === "quiz" ? "Check" : toolName === "explain" ? "Explain" : "Question")}
@@ -250,6 +267,9 @@ export function QuestionDockBar({
 }
 
 /** The expanded question: label, question, options, and the unified bottom row. */
+/** The pause after a spoken choice before it is sent: long enough to say "no, C" instead. */
+const VOICE_SUBMIT_PAUSE_MS = 1400;
+
 function QuestionDockForm({
 	toolName,
 	toolCallId,
@@ -262,6 +282,7 @@ function QuestionDockForm({
 	onEscape,
 	dictationClaim = true,
 	compactionRunning = false,
+	topic,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
 	const kind = toolQuestionKind(toolName);
 
@@ -287,10 +308,17 @@ function QuestionDockForm({
 		const options = normalizeOptions(
 			(quizInput?.options ?? askInput?.options ?? []) as { label: string; value?: string }[],
 		);
-		const ordered = kind === "quiz" && options.length > 0 ? shuffleOptions(options, seededRandom(toolCallId)) : options;
+		const isOrder = quizInput?.form === "order";
+		const ordered =
+			kind === "quiz" && options.length > 0
+				? isOrder
+					? shuffleItems(options, seededRandom(toolCallId), coerceCorrectAnswer(quizInput!.correctAnswer, options.map((o) => o.value)))
+					: shuffleOptions(options, seededRandom(toolCallId))
+				: options;
 		const q: QuestionData = {
 			id: toolCallId,
 			kind,
+			...(isOrder ? { form: "order" as const } : {}),
 			// The role (owner 2026-10-03): predict questions gate by it in the
 			// view (never collapsed) and the answered card tucks the explanation.
 			questionType: kind === "quiz" ? normalizeQuizType((input as { type?: unknown }).type) : undefined,
@@ -300,7 +328,12 @@ function QuestionDockForm({
 			options: ordered,
 			createdAt: new Date().toISOString(),
 		};
-		if (quizInput) {
+		if (quizInput && isOrder) {
+			const resolved = resolveOrder(quizInput.correctAnswer, ordered);
+			if (resolved.error) console.error("[quiz] correctAnswer did not resolve:", resolved.error);
+			q.correctOrder = resolved.order;
+			q.explanation = quizInput.explanation;
+		} else if (quizInput) {
 			const resolved = resolveCorrect(quizInput.correctAnswer, ordered);
 			if (resolved.error) console.error("[quiz] correctAnswer did not resolve:", resolved.error);
 			q.correctIndices = resolved.indices;
@@ -335,17 +368,51 @@ function QuestionDockForm({
 	// resting at 50 — a real coin flip by definition, untouched or
 	// deliberate (the same number, the same meaning). The dock unmounts
 	// between questions, so each question starts fresh at 50.
-	const [confIdx, setConfIdx] = useState<number>(initialDraft?.confidenceIndex ?? DEFAULT_CONFIDENCE_INDEX);
+	// Optional (2026-11): -1 = not tapped, nothing sent; 0..2 = guessing / fairly sure / certain.
+	const [confIdx, setConfIdx] = useState<number>(initialDraft?.confidenceIndex != null && initialDraft.confidenceIndex >= 0 && initialDraft.confidenceIndex < CONFIDENCE_LEVELS.length ? initialDraft.confidenceIndex : -1);
 	const selectMode: SelectMode = qd.mode === "multi-select" ? "multi-select" : "single-select";
+	// The check forms (P9). Order: the rows' sequence (indices into the shown options) and whether the learner moved anything;
+	// point: every option has a region on the question figure; cards: some option has its own picture.
+	const isOrder = qd.form === "order";
+	// Any graded question can carry its own picture (explain too, 10 Nov: the free-recall learner sees mostly explain).
+	const figure = kind === "quiz" ? (input as QuizToolInput).figure : kind === "explain" ? (input as ExplainToolInput).figure : undefined;
+	const formOptions = qd.options as FormOption[];
+	const isPoint = !isOrder && !!figure && formOptions.length > 0 && formOptions.every((o) => o.region);
+	const hasCards = !isOrder && formOptions.some((o) => o.figure);
+	const [order, setOrder] = useState<number[]>(() =>
+		initialDraft?.order?.length === qd.options.length ? initialDraft.order : qd.options.map((_, i) => i),
+	);
+	const [touched, setTouched] = useState(() => initialDraft?.order !== undefined);
+	const [grabbed, setGrabbed] = useState<number | null>(null);
+	const moveItem = (from: number, to: number) => {
+		setOrder((cur) => moveRow(cur, from, to));
+		setTouched(true);
+		setSel((prev) => (prev.dontKnow ? { ...prev, dontKnow: false } : prev));
+	};
 
 	// The PRIMARY dictation input (owner, STT round 1): while a question
 	// waits, dictated finals land HERE, never in the hidden composer — text
 	// mode owns "Your answer", select modes own "Your thinking". The claim
 	// is effect-scoped, so the question unmounting releases it and
 	// dictation falls back to the composer automatically.
+	// A pick card answered by voice alone (10 Nov): a letter, "the second one" or the option's own words selects it, the answer is
+	// said back ("B, sent"), and it is sent after a short pause in which a different answer replaces it. Reasoning still lands in "Your thinking".
+	const ra = useReadAloud();
+	const voiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const voiceChoiceRef = useRef<(c: SpokenChoice) => void>(() => {});
+	const doSubmitRef = useRef<(picked?: DockSelection) => void>(() => {});
+	useEffect(() => () => { if (voiceTimer.current) clearTimeout(voiceTimer.current); }, []);
+	const voiceLabels = qd.options.map((o) => o.label);
+	const voiceLabelsRef = useRef(voiceLabels);
+	voiceLabelsRef.current = voiceLabels;
 	useDictationTarget(
 		useCallback(
 			(t: string) => {
+				const choice = qd.mode !== "text" && !isOrder ? parseSpokenChoice(t, voiceLabelsRef.current, qd.mode === "multi-select") : null;
+				if (choice) {
+					voiceChoiceRef.current(choice);
+					return;
+				}
 				// Ref-first (see the refs block above): the join is computed from
 				// the mirror, then both mirrors agree with state — a submit
 				// resuming post-finish reads the tail, never a stale closure.
@@ -353,25 +420,38 @@ function QuestionDockForm({
 					const v = joinDictation(answerTextRef.current, t);
 					answerTextRef.current = v;
 					setText(v);
+				} else if (isOrder && parseSpokenOrder(t, qd.options.length)) {
+					// "C, A, B": the letters name the sequence (the order form's dictated answer), not reasoning.
+					setOrder(parseSpokenOrder(t, qd.options.length)!);
+					setTouched(true);
+					setSel((prev) => (prev.dontKnow ? { ...prev, dontKnow: false } : prev));
 				} else {
 					const v = joinDictation(thinkingTextRef.current, t);
 					thinkingTextRef.current = v;
 					setThinking(v);
 				}
 			},
-			[qd.mode],
+			[qd.mode, isOrder, qd.options.length],
 		),
 		// Released while a teach check sits unrevealed (owner 2026-10-03):
 		// the reading-thinking field owns dictated speech during the reading.
 		dictationClaim,
 	);
 
-	const toggle = (idx: number) => setSel(toggleOption(selectMode, sel, idx));
+	const toggle = (idx: number) => {
+		if (voiceTimer.current) { clearTimeout(voiceTimer.current); voiceTimer.current = null; }
+		setSel(toggleOption(selectMode, sel, idx));
+	};
 
+	// A run of dictation counts as an answer on its way: Send stays live while they speak, and the click finishes the run,
+	// lands the words, then sends (12 Nov: "when i click send, it should send automatically not just fill in the transcription").
+	const dictating = useDictationActive();
 	const canSubmit =
 		qd.mode === "text"
-			? text.trim().length > 0
-			: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0;
+			? text.trim().length > 0 || dictating
+			: isOrder
+				? sel.dontKnow || touched
+				: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0;
 
 	const submit = () => {
 		if (!canSubmit || compactionRunning) return;
@@ -385,19 +465,39 @@ function QuestionDockForm({
 			doSubmit();
 			return;
 		}
-		void finishDictation().then(doSubmit);
+		void finishDictation().then(() => doSubmit());
 	};
-	const doSubmit = () => {
-		if (!canSubmit) return;
+	const curSel = sel;
+	// Navigation questions (ask with options, pick one): the click is the answer.
+	const [reasonOpen, setReasonOpen] = useState(false);
+	const quickPick = kind === "ask" && qd.mode === "single-select" && !reasonOpen;
+	// A check answered by clicking or arranging (pick, order, point, picture): the reason box is a small optional line, not a typing task.
+	// It opens on its own when dictation or typing puts words in it.
+	const lite = qd.mode !== "text" && kind === "quiz";
+	const whyOpen = !lite || reasonOpen || thinking.trim().length > 0;
+	const pickAndSubmit = (idx: number) => {
+		if (compactionRunning) return;
+		const next = toggleOption(selectMode, sel, idx);
+		setSel(next);
+		if (next.selected.size === 0) return;
+		if (!isDictationActive()) doSubmit(next);
+		else void finishDictation().then(() => doSubmit(next));
+	};
+	const doSubmit = (picked?: DockSelection) => {
+		// After a dictation finish the closure's values are stale: a typed answer is judged by its ref (the words just landed there).
+		if (!picked && (qd.mode === "text" ? !answerTextRef.current.trim() : !canSubmit)) return;
+		const sel = picked ?? curSel;
 		const req: AnswerRequest = {
 			dontKnow: sel.dontKnow,
-			values: [...sel.selected].map((i) => qd.options[i]!.value),
+			values: isOrder
+				? sel.dontKnow ? [] : order.map((i) => qd.options[i]!.value)
+				: [...sel.selected].map((i) => qd.options[i]!.value),
 			other: sel.otherSelected ? other : undefined,
 			text: qd.mode === "text" ? answerTextRef.current : undefined,
 			thinking: qd.mode !== "text" ? thinkingTextRef.current.trim() || undefined : undefined,
 			// Always sent on quiz answers (owner: 50 must mean 50, never
 			// "untouched"); buildAnswer drops it on "I don't know".
-			confidence: kind === "quiz" ? CONFIDENCE_STOPS[confIdx] : undefined,
+			confidence: kind === "quiz" ? confidenceLevelValue(confIdx, optionCount) : undefined,
 		};
 		// Snapshot before optimistic submission unmounts the form. Ref values
 		// include the dictation finals that just landed, unlike stale closures.
@@ -407,6 +507,7 @@ function QuestionDockForm({
 			other,
 			text: answerTextRef.current,
 			confidenceIndex: confIdx,
+			...(isOrder ? { order } : {}),
 		});
 		onSubmit(buildAnswer(qd, req, toolName));
 	};
@@ -419,6 +520,21 @@ function QuestionDockForm({
 	// Selecting Other never clears the thinking field — two channels, the
 	// answer and the reasoning behind it, side by side.
 	const selectOther = () => setSel(toggleOther(selectMode, sel));
+	doSubmitRef.current = doSubmit;
+	voiceChoiceRef.current = (choice) => {
+		if (compactionRunning) return;
+		if (voiceTimer.current) clearTimeout(voiceTimer.current);
+		const next: DockSelection = "dontKnow" in choice
+			? { selected: new Set(), otherSelected: false, dontKnow: true }
+			: { selected: new Set(choice.picks), otherSelected: false, dontKnow: false };
+		setSel(next);
+		if (speechSynthesisAvailable()) ra.speak([{ id: "voice-choice", text: spokenChoiceBack(choice) }], { lang: "en" });
+		voiceTimer.current = setTimeout(() => {
+			voiceTimer.current = null;
+			if (!isDictationActive()) doSubmitRef.current(next);
+			else void finishDictation().then(() => doSubmitRef.current(next));
+		}, VOICE_SUBMIT_PAUSE_MS);
+	};
 
 	/* ── The keyboard machine (shortcut wave B, owner rounds 2026-09-17) ──
 	   ↑/↓ walk EVERY answerable row in order — options first, then the
@@ -446,7 +562,11 @@ function QuestionDockForm({
 	const rowCount = qd.mode === "text" ? 0 : optionCount + 1;
 
 	const kbdAct = (idx: number) => {
-		if (idx < optionCount) toggle(idx);
+		if (isOrder && idx < optionCount) {
+			// Space picks a row up or drops it; while it is up, Up/Down carry it.
+			const item = order[idx]!;
+			setGrabbed((g) => (g === item ? null : item));
+		} else if (idx < optionCount) (quickPick ? pickAndSubmit : toggle)(idx);
 		else if (kind === "quiz")
 			setSel((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }));
 		else {
@@ -510,6 +630,15 @@ function QuestionDockForm({
 			// Keys from a typing surface keep their meaning (arrows move
 			// the caret, space types).
 			if (typing || modded) return;
+			if (isOrder && grabbed !== null && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+				e.preventDefault();
+				const at = order.indexOf(grabbed);
+				const to = Math.max(0, Math.min(order.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
+				moveItem(at, to);
+				setKbdIdx(to);
+				if (t?.closest?.("[data-kbdrow]")) requestAnimationFrame(() => focusRow(to));
+				return;
+			}
 			if (e.key === "ArrowDown") {
 				e.preventDefault();
 				const next = Math.min((kbdIdx ?? -1) + 1, rowCount - 1);
@@ -531,7 +660,7 @@ function QuestionDockForm({
 				e.preventDefault();
 				setConfIdx((i) =>
 					Math.min(
-						CONFIDENCE_STOPS.length - 1,
+						CONFIDENCE_LEVELS.length - 1,
 						Math.max(0, i + (e.key === "ArrowRight" ? 1 : -1)),
 					),
 				);
@@ -563,9 +692,11 @@ function QuestionDockForm({
 			    Capped by the measured column (--dock-max-h; the old fixed 55dvh cut
 			    long questions short — owner round, 2026-10-05). */}
 			<div data-dock-scroll-area="" data-session-find-root="" className="max-h-[var(--dock-max-h,55dvh)] overflow-y-auto px-4 pt-3">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+				<div className="mb-1 flex items-center justify-between gap-3 text-xs font-medium text-muted-foreground">
+					<span className="flex min-w-0 items-center gap-1">
+					<span className="shrink-0">
 					{toolName === "probe"
-						? "Probe"
+						? "Check"
 						: toolName === "recall"
 							? "Recall"
 							: kind === "quiz"
@@ -576,6 +707,17 @@ function QuestionDockForm({
 										? "Explain"
 											: "Question"}
 					{qd.mode === "multi-select" && " · select all that apply"}
+					{isOrder && " · put in order"}
+					{isPoint && " · click the picture"}
+					</span>
+					<TopicTag topic={topic} />
+					</span>
+					{/* Everything the learner must read can be heard: the question, its details and the options as A: ..., B: ... (in the order shown). */}
+					<ReadAloudButton
+						lang="auto"
+						label="Listen"
+						chunks={[{ id: "question", text: questionSpeech({ question: qd.question, details: qd.context, options: qd.options.map((o) => ({ label: o.label, ...(kind !== "quiz" && o.description ? { description: o.description } : {}) })), lead: formLead({ form: qd.form, figure, options: formOptions }) }) }]}
+					/>
 				</div>
 				<div className="mb-3 font-medium">
 					<ToolContentResponse>{qd.question}</ToolContentResponse>
@@ -586,9 +728,15 @@ function QuestionDockForm({
 					</div>
 				)}
 
+				{figure && !isPoint && <QuestionFigure svg={figure} />}
+				{isPoint && <PointFigure svg={figure!} options={formOptions} selected={sel.selected} onPick={toggle} />}
+
 				{qd.mode !== "text" && (
-					<div className="flex flex-col gap-2 pb-2" role={qd.mode === "multi-select" ? "group" : "radiogroup"}>
-						{qd.options.map((opt, i) => {
+					<div className="flex flex-col gap-2 pb-2" role={isOrder || qd.mode === "multi-select" ? "group" : "radiogroup"}>
+						{isOrder && <OrderList options={formOptions} order={order} grabbed={grabbed} kbdIdx={kbdIdx} onMove={moveItem} />}
+						{hasCards && <PictureCards options={formOptions} selected={sel.selected} multi={qd.mode === "multi-select"} kbdIdx={kbdIdx} onPick={toggle} />}
+						{isPoint && <PointChips options={formOptions} selected={sel.selected} multi={qd.mode === "multi-select"} kbdIdx={kbdIdx} onPick={toggle} />}
+						{!isOrder && !hasCards && !isPoint && qd.options.map((opt, i) => {
 							const isSel = sel.selected.has(i);
 							return (
 								<button
@@ -597,7 +745,7 @@ function QuestionDockForm({
 									role={qd.mode === "multi-select" ? "checkbox" : "radio"}
 									aria-checked={isSel}
 									data-kbdrow={i}
-									onClick={() => toggle(i)}
+									onClick={() => (quickPick ? pickAndSubmit(i) : toggle(i))}
 									className={cn(
 										"flex items-start gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors",
 										isSel ? "border-primary bg-accent" : "hover:bg-accent/50",
@@ -739,94 +887,28 @@ function QuestionDockForm({
 				)}
 			</div>
 
-			{/* Confidence (owner, 2026-10-01; UI rounds same day): a snapped
-				slider below the options and above "Your thinking" — the
-				learner's stated probability that his selected answer is
-				correct. The thumb's POSITION is the raw fraction; the painted
-				RAIL overlays exactly the thumb-center range (inset half a disc
-				per side), so 0 and 100 rest flush against the rail's very
-				ends. Fill + handle wear the stop's ramp color; SOLID stop
-				ticks are background layers behind the fill (empty side only,
-				never over the color; 0/100 need no tick — the flush ends say
-				them). Keyboard: GLOBAL ←/→ (the ↑/↓ pattern; the ring is gone
-				app-wide). Clicking and dragging are native. "I don't know"
-				GRAYS it out — the layout holds, no value is sent, the IDK
-				signal stands alone. */}
+			{/* Confidence, in plain words and optional (principles audit item 9): one tap says how
+			    sure you are; tapping the chosen one again clears it. Nothing tapped sends nothing,
+			    and the teacher still reads what is sent against the verdict. Keyboard: ←/→. */}
 			{kind === "quiz" && (
-				<div className="border-t border-border/60 px-4 py-2.5">
-					<div className="flex items-center gap-3">
-						<span
+				<div className="flex flex-wrap items-center gap-2 border-t border-border/60 px-4 py-2.5" data-testid="confidence-choices">
+					<span className={cn("text-xs text-muted-foreground", sel.dontKnow && "opacity-50")}>How sure are you?</span>
+					{CONFIDENCE_LEVELS.map((lv, i) => (
+						<button
+							key={lv.id}
+							type="button"
+							disabled={sel.dontKnow}
+							aria-pressed={confIdx === i}
+							data-testid={`confidence-${lv.id}`}
+							onClick={() => setConfIdx((cur) => (cur === i ? -1 : i))}
 							className={cn(
-								"shrink-0 text-xs font-medium uppercase tracking-wide",
-								sel.dontKnow ? "text-muted-foreground/50" : "text-muted-foreground",
+								"rounded-md border px-2 py-0.5 text-xs transition-colors disabled:opacity-40",
+								confIdx === i && !sel.dontKnow ? "border-foreground/60 bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60",
 							)}
 						>
-							Confidence
-						</span>
-						<div
-							className={cn("relative h-4 min-w-0 flex-1", sel.dontKnow && "opacity-40")}
-							data-testid="confidence-track"
-						>
-							{/* The RAIL is painted here, not on the input: this overlay spans
-								exactly the thumb-CENTER range (inset 8px = half the 16px disc,
-								left and right), so at 0 and 100 the disc sits flush against the
-								rail's very ends — no bare stub poking past it (owner round 4).
-								STACKING LAW (owner round 5): the input is absolute too — a
-								positioned overlay paints above an in-flow input no matter the
-								DOM order, which put the rail OVER the disc. Both positioned,
-								input later in DOM → the disc rides on top. The wrapper's height
-								is pinned (h-4) so the rail's top-1/2 and the disc's track share
-								one box — centered by construction, not by hope. */}
-							<div
-								aria-hidden
-								data-testid="confidence-rail"
-								className="pointer-events-none absolute top-1/2 left-2 right-2 h-1.5 -translate-y-1/2 rounded-full border border-border"
-								style={confidenceRailStyle(CONFIDENCE_STOPS[confIdx]!)}
-							/>
-							<input
-								type="range"
-								min={0}
-								max={100}
-								step={1}
-								value={CONFIDENCE_STOPS[confIdx]}
-								disabled={sel.dontKnow}
-								aria-label="Confidence — the probability your selected answer is correct"
-								aria-valuetext={`${CONFIDENCE_STOPS[confIdx]} percent`}
-								title="The probability your selected answer is correct — 50% is a coin flip. Adjust with ←/→."
-								data-testid="confidence-slider"
-								onChange={(e) => {
-									// Snap to the nearest stop; the rendered VALUE is the stop's own
-									// percent, so the thumb always rests at its true fraction (50 =
-									// halfway). Keyboard needs no handler here: the dock machine treats
-									// a focused range as non-typing (see the guard above) and its ←/→
-									// branch preventDefaults, which also cancels the native 1% step.
-									const v = Number(e.target.value);
-									let best = 0;
-									for (let i = 1; i < CONFIDENCE_STOPS.length; i++) {
-										if (Math.abs(CONFIDENCE_STOPS[i]! - v) < Math.abs(CONFIDENCE_STOPS[best]! - v)) best = i;
-									}
-									setConfIdx(best);
-								}}
-								style={{ color: CONFIDENCE_COLORS[confIdx] }}
-								className={cn(
-									"absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent outline-none",
-									"[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent",
-									"[&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-current",
-									"[&::-moz-range-track]:h-4 [&::-moz-range-track]:bg-transparent",
-									"[&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-current",
-								)}
-							/>
-						</div>
-						<span
-							data-testid="confidence-value"
-							className={cn(
-								"w-9 shrink-0 text-right font-mono text-sm tabular-nums",
-								sel.dontKnow && "text-muted-foreground/50",
-							)}
-						>
-							{sel.dontKnow ? "—" : `${CONFIDENCE_STOPS[confIdx]}%`}
-						</span>
-					</div>
+							{lv.label}
+						</button>
+					))}
 				</div>
 			)}
 
@@ -835,7 +917,21 @@ function QuestionDockForm({
 			    send. Select modes get "Your thinking" (Enter makes a newline — it
 			    is for dumping, soon dictated; the button submits); text mode
 			    keeps "Your answer" with Enter-to-submit. */}
+			{quickPick && (
+				<div className="flex items-center justify-between gap-3 border-t border-border/60 px-4 py-2 text-xs text-muted-foreground">
+					<span>Pick one to continue, or type your own and press Enter.</span>
+					<button
+						type="button"
+						data-testid="add-reason"
+						onClick={() => setReasonOpen(true)}
+						className="shrink-0 underline-offset-2 hover:text-foreground hover:underline"
+					>
+						Add a reason
+					</button>
+				</div>
+			)}
 			<form
+				hidden={quickPick}
 				className="border-t border-border/60 p-1.5"
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -846,9 +942,11 @@ function QuestionDockForm({
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
-					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
-					</div>
+					{(!lite || whyOpen) && (
+						<div className="px-2.5 pt-2 text-xs font-medium text-muted-foreground">
+							{qd.mode === "text" ? "Your answer" : lite ? "WHY (OPTIONAL)" : "YOUR THINKING"}
+						</div>
+					)}
 					{qd.mode === "text" ? (
 						<PathInput
 							value={text}
@@ -877,6 +975,7 @@ function QuestionDockForm({
 							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 						/>
 					) : (
+						<div hidden={!whyOpen}>
 						<PathInput
 							ref={thinkingRef}
 							value={thinking}
@@ -907,14 +1006,29 @@ function QuestionDockForm({
 								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
 								// Phase-scaled prominence: teaching invites depth,
 								// probing stays quick.
-								phase === "teach" ? "min-h-[4.5rem]" : "min-h-10",
+								phase === "teach" && !lite ? "min-h-[4.5rem]" : "min-h-10",
 							)}
 						/>
+						</div>
 					)}
 					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
-						</span>
+						{lite && !whyOpen ? (
+							<button
+								type="button"
+								data-testid="add-why"
+								onClick={() => {
+									setReasonOpen(true);
+									setTimeout(() => thinkingRef.current?.focus(), 0);
+								}}
+								className="rounded-md px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+							>
+								Add why (optional)
+							</button>
+						) : (
+							<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
+								{compactionRunning ? "tidying up…" : "↵ submits · ⇧↵ newline"}
+							</span>
+						)}
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning}

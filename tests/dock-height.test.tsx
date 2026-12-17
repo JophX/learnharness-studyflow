@@ -40,15 +40,15 @@ const normal = {
 };
 
 describe("dockHeightBudget — whole dock, not just its question", () => {
-	it("subtracts answer controls, toolbar, borders and breathing gap", () => {
+	it("caps the dock at 45% of the column, minus answer controls, toolbar and borders", () => {
 		assert.deepEqual(dockHeightBudget(normal), {
-			viewportMaxHeight: 608, shellMaxHeight: 608, questionMaxHeight: 406, scrollWholeContent: false,
+			viewportMaxHeight: 255, shellMaxHeight: 255, questionMaxHeight: 53, scrollWholeContent: false,
 		});
 	});
 	it("accounts for growing answer fields and the separate reading draft", () => {
-		const result = dockHeightBudget({ ...normal, beforeShellHeight: 170, contentHeight: 880 });
-		assert.equal(result.questionMaxHeight, 156);
-		assert.equal(result.shellMaxHeight, 438);
+		const result = dockHeightBudget({ ...normal, columnHeight: 1400, beforeShellHeight: 170, contentHeight: 880 });
+		assert.equal(result.questionMaxHeight, 118);
+		assert.equal(result.shellMaxHeight, 400);
 	});
 	it("preserves a computed zero and deliberately selects whole-content scrolling", () => {
 		const result = dockHeightBudget({ ...normal, columnHeight: 292 });
@@ -56,8 +56,8 @@ describe("dockHeightBudget — whole dock, not just its question", () => {
 		assert.equal(result.scrollWholeContent, true);
 	});
 	it("switches before padding would leave a zero-sized content viewport, without an invented minimum", () => {
-		assert.equal(dockHeightBudget({ ...normal, columnHeight: 306 }).scrollWholeContent, true);
-		assert.equal(dockHeightBudget({ ...normal, columnHeight: 307 }).scrollWholeContent, false);
+		assert.equal(dockHeightBudget({ ...normal, columnHeight: 611 }).scrollWholeContent, true);
+		assert.equal(dockHeightBudget({ ...normal, columnHeight: 612 }).scrollWholeContent, false);
 	});
 	it("never creates negative caps, even if the toolbar exceeds the column", () => {
 		const result = dockHeightBudget({ ...normal, columnHeight: 20 });
@@ -77,7 +77,7 @@ describe("dockHeightBudget — whole dock, not just its question", () => {
 const sizes: Record<string, number> = {};
 let animating = false;
 dom.window.HTMLElement.prototype.getAnimations = () => animating ? [{} as Animation] : [];
-const resetSizes = () => Object.assign(sizes, { column: 700, block: 862, viewport: 802, body: 802, shell: 802, content: 800, question: 600 });
+const resetSizes = () => Object.assign(sizes, { column: 1485, block: 862, viewport: 802, body: 802, shell: 802, content: 800, question: 600 });
 const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
 dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
 	const part = this.hasAttribute("data-dock-scroll-area") ? "question" : this.dataset.part;
@@ -169,13 +169,13 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 	});
 	it("intentionally uncaps the question for a short window, then restores the measured cap on growth", async () => {
 		await withFixture(async (host, render) => {
-			sizes.column = 292;
+			sizes.column = 578;
 			await render();
 			assert.equal(part(host, "block").style.getPropertyValue("--dock-max-h"), "none");
 			assert.equal(part(host, "viewport").style.overflowY, "auto");
 			assert.equal(part(host, "viewport").style.maxHeight, "200px");
 			assert.equal(part(host, "shell").style.maxHeight, "none");
-			sizes.column = 700;
+			sizes.column = 1485;
 			await act(async () => observers.at(-1)!.callback());
 			assert.equal(part(host, "block").style.getPropertyValue("--dock-max-h"), "406px");
 			assert.equal(part(host, "viewport").style.overflowY, "visible");

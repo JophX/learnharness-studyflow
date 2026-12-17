@@ -23,6 +23,7 @@ import { JobsContext } from "../components/jobs-context.ts";
 import { ChatActionsContext } from "../components/chat.tsx";
 import type { JobRecord } from "../src/core/contracts.ts";
 import { AnsweredCard } from "../components/answered-card.tsx";
+import { answerEarned, askRunsByCall } from "../src/core/answer-request.ts";
 import {
 	buildAnswer,
 	normalizeOptions,
@@ -84,14 +85,14 @@ describe("question submission draft restoration", () => {
 		thinking: "preserved reasoning",
 		other: "preserved custom answer",
 		text: "preserved free-text answer",
-		confidenceIndex: 4,
+		confidenceIndex: 2,
 	};
 
 	it("restores a quiz selection, thinking, and confidence when its form remounts", () => {
 		const html = renderToStaticMarkup(<QuestionDock toolName="quiz" toolCallId="q1" input={quizInput} expanded onExpand={() => {}} onSubmit={() => {}} initialDraft={draft} />);
 		assert.match(html, /role="radio" aria-checked="true" data-kbdrow="0"/);
 		assert.ok(html.includes("preserved reasoning"));
-		assert.ok(html.includes("90%"));
+		assert.match(html, /data-testid="confidence-certain"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-testid="confidence-certain"/);
 	});
 
 	it("restores an ask's custom answer and a free-text answer", () => {
@@ -139,7 +140,7 @@ describe("DispatchCard — the BYOK refusal tone (owner, 2026-09-22)", () => {
 
 	it("a key-refused job is INFO: 'needs a provider key', 'Add a key' (zero-keys wave, 66dbea9)", () => {
 		const html = renderToStaticMarkup(
-			inJobs([job({ error: "No OpenRouter key is set — add one in Settings → Keys" })]),
+			inJobs([job({ error: "No OpenRouter key is set — add one in Settings → Providers" })]),
 		);
 		assert.ok(html.includes('data-testid="dispatch-refused"'));
 		assert.ok(html.includes("needs a provider key"));
@@ -151,14 +152,14 @@ describe("DispatchCard — the BYOK refusal tone (owner, 2026-09-22)", () => {
 	it("a real failure keeps the honest red failure", () => {
 		const html = renderToStaticMarkup(inJobs([job({ error: "FAILED: headless crashed" })]));
 		assert.ok(html.includes('data-testid="dispatch-settled"'));
-		assert.ok(html.includes("failed"));
+		assert.ok(html.includes("Could not"));
 		assert.ok(html.includes("text-red-500"));
 		assert.ok(!html.includes("dispatch-refused"));
 	});
 
-	it("a finished worker reads finished, independently of delivery", () => {
+	it("a finished worker reads in plain words, independently of delivery", () => {
 		const html = renderToStaticMarkup(inJobs([job({ status: "done", error: undefined })]));
-		assert.ok(html.includes("finished"));
+		assert.ok(html.includes("Looked it up"));
 	});
 });
 
@@ -168,14 +169,13 @@ describe("render smoke tests", () => {
 		assert.match(html, /Which planet is closest to the sun\?/);
 		assert.match(html, /Mercury/);
 		assert.match(html, /I don&#x27;t know|I don't know/);
-		// The learner's voice: a labeled "Your thinking" composer-twin lives
-		// INSIDE the dock — never called optional, inviting the dump.
-		assert.ok(html.includes('data-testid="thinking-field"'), "thinking field present");
-		assert.match(html, /YOUR THINKING/, "labeled as the learner's voice (all caps, owner round 3)");
+		// 10 Nov: a check is answered by clicking, so the reason is a small collapsed "Add why (optional)" line, mounted for dictation and
+		// opened by the learner or by words landing in it. The labeled composer-twin stays for asks and free-text answers.
+		assert.ok(html.includes('data-testid="thinking-field"'), "thinking field present (collapsed)");
+		assert.ok(html.includes('data-testid="add-why"') && /Add why \(optional\)/.test(html), "a small optional affordance");
+		assert.ok(!/YOUR THINKING/.test(html), "no big thinking label on a check");
 		assert.match(html, /Why this answer\? Whatever comes to mind/, "placeholder invites, not apologizes (owner, placeholder round 2026-10-07)");
-		assert.ok(!html.includes("optional"), "the field is never called optional");
 		assert.match(html, /Submit answer/, "send becomes Submit answer");
-		assert.match(html, /↵ submits · ⇧↵ newline/, "the standard chord is discoverable (owner round 5)");
 		// The v1 desync bug: options are buttons with ARIA roles, not native inputs.
 		assert.ok(!html.includes('type="radio"'), "no native radio inputs");
 		assert.ok(html.includes('role="radio"'), "button-based radio role present");
@@ -248,10 +248,12 @@ describe("render smoke tests", () => {
 				onSubmit={() => {}}
 			/>,
 		);
-		assert.ok(teach.includes("min-h-[4.5rem]"), "teach: a generous dump area");
-		const probe = renderDock({ toolName: "quiz", toolCallId: "q1", input: quizInput as never });
-		assert.ok(!probe.includes("min-h-[4.5rem]"), "probe (default): stays compact");
-		assert.ok(probe.includes("min-h-10"), "probe: one quiet row");
+		assert.ok(!teach.includes("min-h-[4.5rem]"), "teach check: the reason box is small and optional now");
+		// The phase scaling stays for a multi-select ask, where the box is still the labeled dump area.
+		const ask = (phase?: "teach") => renderToStaticMarkup(<QuestionDock toolName="ask_user_question" toolCallId="a1" input={{ question: "Which apply?", options: [{ label: "A" }, { label: "B" }], multiSelect: true } as never} expanded={true} {...(phase ? { phase } : {})} onExpand={() => {}} onSubmit={() => {}} />);
+		assert.ok(ask("teach").includes("min-h-[4.5rem]"), "teach: a generous dump area");
+		assert.ok(!ask().includes("min-h-[4.5rem]"), "probe (default): stays compact");
+		assert.ok(ask().includes("min-h-10"), "probe: one quiet row");
 	});
 
 	it("text-mode asks keep Enter-to-submit and the answer label", () => {
@@ -278,13 +280,12 @@ describe("render smoke tests", () => {
 		assert.ok(html.includes('data-mark="check"') && html.includes('data-mark="x"'));
 	});
 
-	it("AnsweredCard shows the confidence rail on quiz answers (record, no disc)", () => {
-		// The slider's rail, disc removed: same paint, same ticks, the % read-out.
+	it("AnsweredCard shows the confidence in plain words on quiz answers", () => {
 		const answer = buildAnswer(quizQD(), { values: ["Venus"], confidence: 70 });
 		const html = renderToStaticMarkup(<AnsweredCard answer={answer} />);
 		assert.match(html, /data-testid="answered-confidence"/);
-		assert.match(html, /data-testid="confidence-rail"/);
-		assert.match(html, /70%/);
+		assert.match(html, /You said: Fairly sure/);
+		assert.ok(!html.includes("70%"), "no raw probability on screen");
 		// It is a RECORD, not a control — no range input on the card.
 		assert.ok(!html.includes('type="range"'));
 	});
@@ -503,35 +504,17 @@ describe("probe-done card", () => {
 		assert.ok(!echoless.includes("modal logic basics"), "no assessment echo in the result");
 	});
 
-	it("previews the assessment from a PENDING (validated) input", () => {
-		const html = renderToStaticMarkup(
-			<ProbeDoneCard part={{ state: "input-available", input: { assessment: validAssessment } } as never} />,
-		);
-		assert.match(html, /modal logic basics/);
-	});
-
-	it("a REJECTED assessment (the stringified live shape) renders the retry note, never the garbage", () => {
-		// The exact live crash: assessment arrived as a string, zod rejected
-		// the call, the model retried — this dead part must not explode.
-		const html = renderToStaticMarkup(
-			<ProbeDoneCard
-				part={{
-					state: "output-error",
-					errorText: "Validation failed",
-					input: { assessment: "strands: [{\"strand\": ...stringified garbage" },
-				} as never}
-			/>,
-		);
-		assert.match(html, /malformed/);
-		assert.match(html, /retried/);
-		assert.ok(!html.includes("strands:"), "the rejected input never renders");
-	});
-
-	it("a mid-stream partial without strands renders the writing note, not a crash", () => {
-		const html = renderToStaticMarkup(
-			<ProbeDoneCard part={{ state: "input-streaming", input: { assessment: { summary: "…" } } } as never} />,
-		);
-		assert.match(html, /Writing the assessment/);
+	it("shows nothing until the app accepts the conclusion: pending, streaming, rejected or refused calls are the tutor's bookkeeping (13 Nov live: a refused call drew 'Probe concluded' with the refusal text)", () => {
+		const parts = [
+			{ state: "input-available", input: { assessment: validAssessment } },
+			{ state: "input-streaming", input: { assessment: { summary: "…" } } },
+			{ state: "output-error", errorText: "Validation failed", input: { assessment: "strands: [{\"strand\": ...stringified garbage" } },
+			{ state: "output-available", input: { assessment: validAssessment }, output: { ok: false, error: "Not concluded: the check is not finished." } },
+		];
+		for (const part of parts) {
+			const html = renderToStaticMarkup(<ProbeDoneCard part={part as never} />);
+			assert.equal(html, "", `${part.state} must render nothing`);
+		}
 	});
 });
 
@@ -548,8 +531,33 @@ describe("AnsweredCard: the explain variant", () => {
 		createdAt: new Date().toISOString(),
 	});
 
-	it("reveals the single committed answer (reasoning inside it) with NO verdict chips", () => {
-		const html = renderToStaticMarkup(<AnsweredCard answer={buildAnswer(explainQD(), { text: "Something about relativity?" })} />);
+	it("a first attempt gets no answer card (7 Nov 2026): the reply's verdict comes first", () => {
+		const html = renderToStaticMarkup(<AnsweredCard answer={buildAnswer(explainQD(), { text: "still 1000 misses, the layout doesn't change the number of misses" })} />);
+		assert.ok(!html.includes("The answer:") && !html.includes("luminiferous"));
+	});
+
+	it("the FIRST ask for the answer gets no card either (7 Nov 2026 ruling), nor does a first I-don't-know", () => {
+		const first = renderToStaticMarkup(<AnsweredCard askRun={1} answer={buildAnswer(explainQD(), { text: "just tell me the answer" })} />);
+		assert.ok(!first.includes("The answer:") && !first.includes("luminiferous"));
+		const idk = renderToStaticMarkup(<AnsweredCard askRun={1} answer={buildAnswer(explainQD(), { dontKnow: true })} />);
+		assert.ok(!idk.includes("The answer:"));
+		const none = renderToStaticMarkup(<AnsweredCard answer={buildAnswer(explainQD(), { text: "just tell me the answer" })} />);
+		assert.ok(!none.includes("The answer:"), "no run known: held back");
+	});
+
+	it("card and prose share one rule: askRunsByCall counts what askStreak counts", () => {
+		const done = (id: string, text: string) => ({ role: "assistant", parts: [{ type: "tool-explain", toolCallId: id, state: "output-available", output: { text } }] });
+		const user = (text: string) => ({ role: "user", parts: [{ type: "text", text }] });
+		const runs = askRunsByCall([done("a", "my attempt at it"), done("b", "just tell me the answer"), user("show me the answer"), done("c", "an attempt again"), done("d", "give me the answer")] as never);
+		assert.deepEqual([runs.get("a"), runs.get("b"), runs.get("c"), runs.get("d")], [0, 1, 0, 1]);
+		const second = askRunsByCall([done("a", "attempt"), done("b", "tell me the answer"), done("c", "i give up")] as never);
+		assert.equal(second.get("c"), 2);
+		assert.equal(answerEarned(second.get("c")), true);
+		assert.equal(answerEarned(second.get("b")), false);
+	});
+
+	it("reveals the single committed answer (reasoning inside it) on the second ask, with NO verdict chips", () => {
+		const html = renderToStaticMarkup(<AnsweredCard askRun={2} answer={buildAnswer(explainQD(), { text: "just tell me the answer" })} />);
 		assert.match(html, /Explain/, "labeled as the explain kind");
 		assert.match(html, /The answer:/);
 		assert.match(html, /luminiferous aether/);
@@ -570,9 +578,9 @@ describe("AnsweredCard: the explain variant", () => {
 //     both surfaces carry the tool's OWN name ────────────────────────────
 
 describe("probe-phase naming: Probe/Recall labels", () => {
-	it("the dock labels a probe quiz as Probe (composer surface)", () => {
+	it("the dock labels a probe quiz as Check (composer surface)", () => {
 		const html = renderDock({ toolName: "probe", toolCallId: "p1", input: quizInput as never });
-		assert.match(html, /Probe/, "the chip carries the tool's own name");
+		assert.match(html, /Check/, "the chip carries the tool's own name");
 		assert.ok(!html.includes(">Quiz<"), "not the teach label");
 		assert.match(html, /Which planet is closest to the sun\?/, "still a quiz-shaped card");
 	});
@@ -596,7 +604,7 @@ describe("probe-phase naming: Probe/Recall labels", () => {
 			createdAt: new Date().toISOString(),
 		};
 		const html = renderToStaticMarkup(<AnsweredCard answer={buildAnswer(qd, { values: ["mercury"] }, "probe")} />);
-		assert.match(html, /Probe/);
+		assert.match(html, /Check/);
 		assert.ok(!html.includes(">Quiz<"), "not the teach label");
 	});
 

@@ -89,6 +89,10 @@ async function boundaryParse(
 const problemLines = (r?: AgentToolResult<{ tool: string; problems: string[] }>): string[] =>
 	r?.details.problems ?? [];
 
+/** These lists pin the upstream tools; the fork's folder and memory tools are pinned in graph-tools.test.ts. */
+const FORK_TOOLS = new Set(["concept_link", "connections_read", "course_mark", "course_read", "course_write", "folder_file", "change_setting", "memory", "lab_write", "lesson_report", "mind_note", "mind_read", "mind_search", "module_expand", "evidence", "session_concepts", "workspace"]);
+const upstreamTools = (tools: object) => Object.keys(tools).filter((name) => !FORK_TOOLS.has(name)).sort();
+
 describe("teachQuizToolFor: the dynamic plan-nodeId validation (position signal)", () => {
 	it("accepts a nodeId that matches a node of the session's tree", async () => {
 		const chatId = newChat("NodeId: valid");
@@ -202,7 +206,7 @@ describe("the prober's quiz: no nodeId field at all", () => {
 		const tools = createProberTools({ chatId, chatStore, deliver: () => {}, jobStore, spawn: () => {} });
 		// Fix wave (2026-09-20): the owner ruling adds research + pdf dispatch
 		// to the probe phase's registry (demo/visual stay teach-only).
-		assert.deepEqual(Object.keys(tools).sort(), [
+		assert.deepEqual(upstreamTools(tools), [
 			"ask_user_question", "find", "grep", "ls", "pdf", "probe", "probe_done", "read", "research",
 		]);
 		const probe = tools.probe as AgentTool<any>;
@@ -266,23 +270,23 @@ describe("tool toggles (core/pending.ts + factories)", () => {
 	it("createProberTools: absent record = full set; explicit false drops exactly that tool; probe_done survives everything", () => {
 		const chatId = newChat("Prober: toggles");
 		const ctx = { chatId, chatStore, deliver: () => {}, jobStore, spawn: () => {} };
-		assert.deepEqual(Object.keys(createProberTools(ctx)).sort(), [
+		assert.deepEqual(upstreamTools(createProberTools(ctx)), [
 			"ask_user_question", "find", "grep", "ls", "pdf", "probe", "probe_done", "read", "research",
 		]);
 
 		const noAsk = createProberTools(ctx, { ask_user_question: false });
-		assert.deepEqual(Object.keys(noAsk).sort(), ["find", "grep", "ls", "pdf", "probe", "probe_done", "read", "research"]);
+		assert.deepEqual(upstreamTools(noAsk), ["find", "grep", "ls", "pdf", "probe", "probe_done", "read", "research"]);
 
 		// Quizzing is mechanics-managed now (owner 2026-09-27): quiz/explain
 		// NEVER pass through the generic filter — hand-written quiz:false is a
 		// no-op (the wedge danger stands: a quiz-less prober collapses its
 		// assessment flow). probe_done is never droppable — it ends the phase.
 		const noQuiz = createProberTools(ctx, { quiz: false });
-		assert.deepEqual(Object.keys(noQuiz).sort(), ["ask_user_question", "find", "grep", "ls", "pdf", "probe", "probe_done", "read", "research"]);
+		assert.deepEqual(upstreamTools(noQuiz), ["ask_user_question", "find", "grep", "ls", "pdf", "probe", "probe_done", "read", "research"]);
 		// The mechanic switch (owner 2026-09-27): tools.explain === true arms
 		// free-recall — explain in, quiz out, exactly one quizzing tool.
 		const free = createProberTools(ctx, { explain: true });
-		assert.deepEqual(Object.keys(free).sort(), ["ask_user_question", "find", "grep", "ls", "pdf", "probe_done", "read", "recall", "research"]);
+		assert.deepEqual(upstreamTools(free), ["ask_user_question", "find", "grep", "ls", "pdf", "probe_done", "read", "recall", "research"]);
 		assert.ok(createProberTools(ctx, { probe_done: false }).probe_done, "probe_done always-on");
 	});
 
@@ -294,25 +298,27 @@ describe("tool toggles (core/pending.ts + factories)", () => {
 			jobStore,
 			spawn: () => {},
 		};
-		const full = Object.keys(createTeacherTools(ctx)).sort();
-		assert.deepEqual(full, ["ask_user_question", "demo", "find", "grep", "ls", "pdf", "plan_init", "quiz", "read", "research", "show_image", "visual"]);
+		const full = upstreamTools(createTeacherTools(ctx));
+		assert.deepEqual(full, ["ask_user_question", "demo", "explain", "find", "grep", "ls", "pdf", "plan_init", "quiz", "read", "research", "show_image", "visual"]);
 
-		const noResearch = Object.keys(createTeacherTools(ctx, { research: false })).sort();
-		assert.deepEqual(noResearch, ["ask_user_question", "demo", "find", "grep", "ls", "pdf", "plan_init", "quiz", "read", "show_image", "visual"]);
+		const noResearch = upstreamTools(createTeacherTools(ctx, { research: false }));
+		assert.deepEqual(noResearch, ["ask_user_question", "demo", "explain", "find", "grep", "ls", "pdf", "plan_init", "quiz", "read", "show_image", "visual"]);
 
 		// absent = enabled: an empty record and undefined behave identically
 		assert.deepEqual(
-			Object.keys(createTeacherTools(ctx, {})).sort(),
+			upstreamTools(createTeacherTools(ctx, {})),
 			full,
 			"absent keys mean enabled — old records behave exactly as today",
 		);
 
-		// The mechanic switch (owner 2026-09-27): free-recall swaps the teach
-		// quiz for the teach explain — one quizzing tool, whichever is armed.
-		const freeFull = ["ask_user_question", "demo", "explain", "find", "grep", "ls", "pdf", "plan_init", "read", "research", "show_image", "visual"];
-		assert.deepEqual(Object.keys(createTeacherTools(ctx, { explain: true })).sort(), freeFull);
+		// The mechanic switch: the teacher carries both graded tools, the chosen one
+		// first (10 Nov, the user: checks that are not always typed or dictated).
+		const freeFull = ["ask_user_question", "demo", "explain", "find", "grep", "ls", "pdf", "plan_init", "quiz", "read", "research", "show_image", "visual"];
+		assert.deepEqual(upstreamTools(createTeacherTools(ctx, { explain: true })), freeFull);
+		assert.deepEqual(Object.keys(createTeacherTools(ctx, { explain: true })).filter((n) => n === "explain" || n === "quiz"), ["explain", "quiz"], "free recall leads");
+		assert.deepEqual(Object.keys(createTeacherTools(ctx)).filter((n) => n === "explain" || n === "quiz"), ["quiz", "explain"], "multiple choice leads");
 		assert.deepEqual(
-			Object.keys(createTeacherTools(ctx, { explain: true, research: false })).sort(),
+			upstreamTools(createTeacherTools(ctx, { explain: true, research: false })),
 			freeFull.filter((t) => t !== "research"),
 			"mechanics and plain toggles compose",
 		);
@@ -470,6 +476,8 @@ describe("tool descriptions carry mechanics only, no question-craft", () => {
 			"utf-8",
 		);
 		assert.ok(shared.includes("asymmetry"), "the option craft moved here, not deleted");
-		assert.ok(shared.includes("TRANSCRIBED SPEECH"), "the dictation-leniency note lives here");
+		// the dictation-leniency note is now said once for every agent, in the for-the-ear fragment (the duplicate here was cut)
+		const ear = await fs.promises.readFile(path.join(PATHS.root, "src/agent/prompts/shared/12-for-the-ear.md"), "utf-8");
+		assert.ok(ear.includes("Their words come through dictation"), "the dictation-leniency note lives in the shared ear fragment");
 	});
 });

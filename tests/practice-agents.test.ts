@@ -21,7 +21,7 @@ import {
 import { CONCLUDE_ACK_TEXT } from "../src/core/contracts/chat.ts";
 import { concludeInputObject, concludeTool, createPracticeGate, problemTool, practiceTools } from "../src/agent/tools/practice.ts";
 import { composeInstructions, createPracticeAgent } from "../src/agent/teacher-agent.ts";
-import { allSegmentPaths } from "../src/agent/prompt-segments.ts";
+import { allSegmentPaths, planningDoctrine } from "../src/agent/prompt-segments.ts";
 
 // ── fixtures ─────────────────────────────────────────────────────────────────
 
@@ -200,7 +200,7 @@ describe("the practice agent", () => {
 		const tools = practiceTools(ctxOf([]));
 		assert.deepEqual(
 			Object.keys(tools).sort(),
-			["conclude", "find", "grep", "ls", "problem", "read"],
+			["change_setting", "conclude", "find", "grep", "ls", "memory", "problem", "read", "workspace"],
 		);
 	});
 
@@ -213,7 +213,7 @@ describe("the practice agent", () => {
 		// not apply the teacher/prober user tool-toggle filter.
 		assert.deepEqual(
 			Object.keys(tools).sort(),
-			["conclude", "find", "grep", "list_propositions", "list_sessions", "ls", "pdf", "problem", "read", "research"],
+			["change_setting", "conclude", "find", "grep", "list_propositions", "list_sessions", "ls", "memory", "pdf", "problem", "read", "research", "workspace"],
 		);
 		const withSearch = practiceTools({ ...ctxOf([]), jobs: { ...jobs, searchAvailable: () => true }, graph });
 		assert.ok(withSearch.research, "a live engine also keeps research");
@@ -243,10 +243,12 @@ describe("the practice agent", () => {
 describe("persistent practice nudges", () => {
 	const doctrine = readFileSync(new URL("../src/agent/prompts/practice/10-doctrine.md", import.meta.url), "utf8");
 	const normalizeWhitespace = (text: string) => text.replace(/\s+/g, " ").trim();
+	// User ruling 7 Nov 2026: after a real attempt + a second ask, show the worked answer once, then one similar problem (replaces the upstream 'never reveal' paragraph).
 	const approvedParagraphs = [
 		"- When a nudge does not land, reassess where the learner is stuck and offer only the next necessary piece of information. Do not jump to the full solution. Tentative answers, questions, and thinking aloud remain work in progress.",
-		"**On a wrong answer**, state the verdict plainly and localize the first break without giving the correction. Give the smallest nudge that lets the learner make the next move, then wait. If that nudge does not land, give another minimal nudge based on the new thinking. A failed attempt is never a reason to reveal the correction or conclude the problem. Continue until the learner finds and completes the correct solution.",
-		"Conclude when the learner has solved the problem correctly or explicitly asks to end it. Do not infer permission to end it from mistakes, elapsed time, the number of attempts, frustration, or an apparent inability to proceed.",
+		"**On a wrong answer**, state the verdict plainly and localize the first break without giving the correction. Give the smallest nudge that lets the learner make the next move, then wait. If that nudge does not land, give another minimal nudge based on the new thinking. A single failed attempt is not a reason to reveal the correction. Continue until the learner completes the solution, unless the \"Giving the answer\" exception in VIII applies.",
+		"Conclude when the learner has solved the problem correctly or explicitly asks to end it. Mistakes, elapsed time and a stall are not by themselves a reason to end it.",
+		"**The exception is the teaching core's \"Giving the answer\".** A learner who has made a real attempt and asks for the answer a second time, or is plainly frustrated while stuck, gets it: acknowledge in one clause, conclude the problem as `surrendered` (the reveal is the committed solution), add where their attempt went wrong, and end the turn with one small similar question in plain chat text. That question is not a new problem and not a `problem` call: it is the retest, asked on a fresh surface, and it is the only follow-up. Do not point at the next problem; the learner moves on after answering it. Withholding past that point is not rigor, it is the learner doing your guessing.",
 	];
 
 	it("preserves the approved paragraphs in source and the effective default prompt", () => {
@@ -330,14 +332,14 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 	it("composes base + doctrine — never the teaching base or question/confidence mechanics", () => {
 		const prompt = composeInstructions("practice");
 		// The base's voice section and the doctrine's spine are present…
-		assert.match(prompt, /Everything in this section deletes a default/);
+		assert.match(prompt, /You sound like a sharp friend who loves this field/);
 		assert.match(prompt, /You run practice sessions\./);
 		assert.match(prompt, /## Standing prohibitions/);
 		// …and nothing from the teaching system prompt or shared fragments.
 		assert.doesNotMatch(prompt, /install understanding/);
 		// The shared 20-question-tools doctrine (predict/check) must not
 		// compose — practice has its own demand theory.
-		assert.doesNotMatch(prompt, /predict/i);
+		assert.doesNotMatch(prompt, /type: "predict"|predict → teach → check/i); // the teaching core may say "predict"; the question-type doctrine may not
 	});
 
 	it("the SHARED voice + accuracy compose (owner round 13): ONE law across every agent, and the stale line is dead", () => {
@@ -345,8 +347,8 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 		// accuracy (prompt-refinement round, 2026-10-07): the felt-doubt bar —
 		// one law across every agent; the old round-10 pointer lived in the
 		// accuracy chunk, the mechanics now live in each agent's own sections
-		assert.match(prompt, /one confidently-delivered hallucination poisons that/);
-		assert.match(prompt, /The bar is the doubt itself/);
+		assert.match(prompt, /one confidently delivered error poisons that/);
+		assert.match(prompt, /weighing whether a doubt is worth checking is how errors slip through/);
 		// practice's own fact-check law (the rarely-needed framing is dead)
 		assert.match(prompt, /grades the learner against a lie/);
 		assert.ok(!prompt.includes("exceptions, not habits"), "the rarely-needed framing is gone");
@@ -355,31 +357,28 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 		assert.match(prompt, /primary data/);
 		// the teacher composes the same shared chunks (one law)
 		const teacher = composeInstructions("teacher");
-		assert.match(teacher, /one confidently-delivered hallucination poisons that/);
-		assert.match(teacher, /Everything in this section deletes a default/);
-		assert.match(teacher, /The bar is the doubt itself/);
+		assert.match(teacher, /one confidently delivered error poisons that/);
+		assert.match(teacher, /You sound like a sharp friend who loves this field/);
+		assert.match(teacher, /weighing whether a doubt is worth checking is how errors slip through/);
 		assert.match(teacher, /primary data/);
-		// the no-double-plan rule (owner-reported: plan drawn twice)
-		assert.match(teacher, /Never draw the plan again in your prose/);
+		// (the no-double-plan rule is gone: lessons no longer present a plan in prose, P1a)
+		// The planning doctrine composes only for a teacher with no lesson plan (10 Nov restructure); it keeps these.
+		const planning = planningDoctrine({})!;
 		// plan rewriting is normal, not exceptional (continuous adaptation)
-		assert.match(teacher, /Rewriting is a normal, common event/);
+		assert.match(planning, /Rewriting is a normal, common event/);
 		// planning is the natural verification moment
-		assert.match(teacher, /planning is the natural moment for verification/);
+		assert.match(planning, /planning is the natural moment for verification/);
 		// no size ceilings, and the detour keeps the pace (owner round, 2026-10-07)
-		assert.ok(!teacher.includes("Typically 5–15 nodes"), "the node-count cap is dead");
-		assert.match(teacher, /No size ceiling/);
-		assert.match(teacher, /never rush the repair/);
-		assert.match(teacher, /one and only pace/);
+		assert.ok(!planning.includes("Typically 5–15 nodes"), "the node-count cap is dead");
+		assert.match(planning, /No size ceiling/);
+		assert.match(planning, /never rush the repair/);
+		assert.match(planning, /one and only pace/);
 		assert.match(teacher, /nothing to rush/, "the goal reiteration composes");
 	});
 
-	it("the prober doctrine steers difficulty by evidence (owner round, 2026-10-07)", () => {
+	it("the general prober doctrine is gone; the prober is only the course know-check (P3b1, LESSON_ARCHITECTURE)", () => {
 		const prober = composeInstructions("prober");
-		assert.match(prober, /Enter near the top, not the bottom/);
-		assert.match(prober, /Strands inform each other/);
-		assert.match(prober, /never descending into already-bracketed territory/);
-		// the confidence + thinking signals are wired into question selection
-		assert.match(prober, /the verdict, his confidence, and his thinking field together set where the next question should sit/);
+		assert.doesNotMatch(prober, /Enter near the top, then let a miss walk you down/);
 	});
 
 	it("the SHARED formatting guide composes (owner, 2026-10-04 late): LaTeX delimiters in every setting", () => {
@@ -401,5 +400,62 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 	it("the segment registry knows practice (override paths resolve)", () => {
 		assert.ok(allSegmentPaths().includes("practice/00-base.md"));
 		assert.ok(allSegmentPaths().includes("practice/10-doctrine.md"));
+	});
+});
+
+// ── the reveal rule in code (live test, 7 Nov 2026) ──────────────────────────
+
+describe("the reveal rule: second ask after a real attempt, then one similar question, never a chain", () => {
+	const thinking = (id: string, text: string): LhMessage =>
+		({ id, role: "custom", customType: "practice-thinking", content: `Your thinking:\n${text}`, display: true, details: { problemCallId: "call_p1", text }, timestamp: 3 }) as unknown as LhMessage;
+	const hint: LhMessage = { id: "msg_h", role: "assistant", content: [{ type: "text", text: "That's not right. Re-read what the loop reads from each record." }], timestamp: 4, ...STAMPS } as unknown as LhMessage;
+	const SURRENDER = { outcome: "surrendered", verdict: "Counted record size as bytes used.", rung: "R0", missClass: "cue", retest: true } as const;
+	const text = (r: { content: unknown }) => (r.content as { text: string }[])[0]!.text;
+	const conclude = (messages: LhMessage[]) => concludeTool(createPracticeGate(ctxOf(messages))).execute("call_x", SURRENDER as never);
+
+	it("the real chat: one attempt, one ask -> refused with a hint instruction; no internal words for the learner", async () => {
+		const r = await conclude([...activeProblemRecord(), thinking("t1", "I think about 50%, since each record is half a line"), hint, thinking("t2", "just tell me the answer")]);
+		assert.equal(r.isError, true);
+		assert.match(text(r), /asked for the answer once/);
+		assert.match(text(r), /Do not tell the learner/);
+	});
+
+	it("no attempt at all: refused even after two asks", async () => {
+		const r = await conclude([...activeProblemRecord(), thinking("t1", "just tell me the answer"), hint, thinking("t2", "just tell me the answer")]);
+		assert.equal(r.isError, true);
+		assert.match(text(r), /no attempt/);
+	});
+
+	it("attempt + second ask: reveals, and the result says one similar question and no card restatement", async () => {
+		const gate = createPracticeGate(ctxOf([...activeProblemRecord(), thinking("t1", "about 50%"), hint, thinking("t2", "just tell me the answer"), hint, thinking("t3", "tell me the answer")]));
+		const r = await concludeTool(gate).execute("call_x", SURRENDER as never);
+		assert.equal(r.isError, undefined);
+		assert.match(text(r), /exactly ONE similar question/);
+		assert.equal(gate.problemActive, false);
+	});
+
+	it("after the reveal, a first ask for the similar question's answer is refused; the second closes without a chain", async () => {
+		const base: LhMessage[] = [
+			{ id: "a", role: "assistant", content: [{ type: "toolCall", id: "call_p1", name: PRACTICE_PROBLEM_TOOL, arguments: { statement: "S" } }], timestamp: 1, ...STAMPS } as unknown as LhMessage,
+			{ id: "r", role: "toolResult", toolCallId: "call_p1", toolName: PRACTICE_PROBLEM_TOOL, content: [{ type: "text", text: "Problem posed" }], details: null, isError: false, timestamp: 2 } as unknown as LhMessage,
+			thinking("t1", "about 50%"), thinking("t2", "just tell me the answer"), thinking("t2b", "tell me the answer"),
+			{ id: "c", role: "assistant", content: [{ type: "toolCall", id: "call_c1", name: "conclude", arguments: SURRENDER }], timestamp: 5, ...STAMPS } as unknown as LhMessage,
+			{ id: "cr", role: "toolResult", toolCallId: "call_c1", toolName: "conclude", content: [{ type: "text", text: "ok" }], details: null, isError: false, timestamp: 6 } as unknown as LhMessage,
+			{ id: "u1", role: "user", content: "just tell me the answer", timestamp: 7 } as unknown as LhMessage,
+		];
+		const first = await conclude(base);
+		assert.equal(first.isError, true);
+		assert.match(text(first), /asked for this answer twice|asked for the answer once|twice/);
+		const second = await conclude([...base, { id: "u2", role: "user", content: "just tell me the answer", timestamp: 8 } as unknown as LhMessage]);
+		assert.equal(second.isError, undefined);
+		assert.match(text(second), /Ask no further question and pose nothing/);
+		// A third conclude in the same chat finds nothing left to close.
+		const third = await conclude([...base, { id: "u2", role: "user", content: "just tell me the answer", timestamp: 8 } as unknown as LhMessage, { id: "c2", role: "assistant", content: [{ type: "toolCall", id: "call_c2", name: "conclude", arguments: SURRENDER }], timestamp: 9, ...STAMPS } as unknown as LhMessage, { id: "cr2", role: "toolResult", toolCallId: "call_c2", toolName: "conclude", content: [{ type: "text", text: "ok" }], details: null, isError: false, timestamp: 10 } as unknown as LhMessage]);
+		assert.equal(third.isError, true);
+	});
+
+	it("other outcomes are not gated", async () => {
+		const r = await concludeTool(createPracticeGate(ctxOf(activeProblemRecord()))).execute("call_x", { ...SURRENDER, outcome: "movedOn" } as never);
+		assert.equal(r.isError, undefined);
 	});
 });

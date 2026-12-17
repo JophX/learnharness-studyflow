@@ -10,6 +10,8 @@ import {
 	FileVideo,
 	Folder,
 } from "lucide-react";
+import { chatImageRef } from "./chat-images";
+import { XIcon } from "lucide-react";
 import { filePathLabel, isDirectoryReference, parseFilePaths } from "@/src/core";
 
 function fileIcon(label: string) {
@@ -29,10 +31,13 @@ export interface FilePathChipProps {
 	/** Editors can make the chip atomic; transcript renderers can omit this. */
 	contentEditable?: false;
 	className?: string;
+	/** Editors only: shows a remove button. */
+	onRemove?: () => void;
 }
 
 /** Pure presentation: no links, open actions, HTML injection or path probing. */
-export function FilePathChip({ path, contentEditable, className }: FilePathChipProps) {
+export function FilePathChip({ path, contentEditable, className, onRemove }: FilePathChipProps) {
+	const image = chatImageRef(path);
 	const label = filePathLabel(path);
 	const Icon = isDirectoryReference(path) ? Folder : fileIcon(label);
 	return (
@@ -43,8 +48,12 @@ export function FilePathChip({ path, contentEditable, className }: FilePathChipP
 			contentEditable={contentEditable}
 			className={`inline-flex max-w-full items-center gap-1 rounded border bg-muted/50 px-1.5 py-0.5 align-middle text-sm${className ? ` ${className}` : ""}`}
 		>
-			<Icon aria-hidden="true" className="size-3.5 shrink-0" />
+			{image
+				// eslint-disable-next-line @next/next/no-img-element -- a small local thumbnail of the attachment
+				? <img src={`/api/chat-images?chatId=${encodeURIComponent(image.chatId)}&name=${encodeURIComponent(image.name)}`} alt="" className="size-10 shrink-0 rounded-sm object-cover" />
+				: <Icon aria-hidden="true" className="size-3.5 shrink-0" />}
 			<span className="min-w-0 truncate">{label}</span>
+			{onRemove && <button type="button" aria-label={`Remove ${label}`} onMouseDown={(e) => e.preventDefault()} onClick={onRemove} className="shrink-0 rounded-sm p-0.5 hover:bg-accent"><XIcon aria-hidden="true" className="size-3" /></button>}
 		</span>
 	);
 }

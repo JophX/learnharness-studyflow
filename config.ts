@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +16,14 @@ export const ROOT = path.dirname(fileURLToPath(import.meta.url));
  * byte-for-byte as before. Read-only assets (prompts) stay ROOT-anchored
  * on purpose: they ship inside the app bundle by design.
  */
+// A test run never writes into your real study data. Under the node test runner (NODE_TEST_CONTEXT is set in
+// every test process it starts) or NODE_ENV=test, an unset LH_DATA_DIR gets a fresh per-process temp folder, and
+// it is written back into process.env so child processes and spawned servers inherit the same protection.
+// (5 Nov: a suite run straight through tsx left 20 test chats in data/; 7 Nov: plain `node --test` did it again.)
+if (!process.env.LH_DATA_DIR && (process.env.NODE_TEST_CONTEXT || process.env.NODE_ENV === "test")) {
+	process.env.LH_DATA_DIR = mkdtempSync(path.join(tmpdir(), "lh-test-data-"));
+	process.on("exit", () => { try { rmSync(process.env.LH_DATA_DIR!, { recursive: true, force: true }); } catch { /* best effort */ } });
+}
 const DATA_ROOT = process.env.LH_DATA_DIR
 	? path.resolve(process.env.LH_DATA_DIR)
 	: path.join(ROOT, "data");

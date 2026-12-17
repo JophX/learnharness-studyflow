@@ -72,10 +72,34 @@ function toGlyph(item: TextContentItem): Glyph | null {
 	};
 }
 
+const SUP: Record<string, string> = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ" };
+const SUB: Record<string, string> = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎" };
+
+/**
+ * A raised or lowered smaller glyph is an exponent or an index: pdfjs gives "s" then "2" as two items
+ * with nothing between, so "1/s²" read "1/s2" and "e^(-2t)" read "e-2t" (the student review). Raised:
+ * superscript characters when every character has one ("s²", "A⁻¹"), else "^(...)" ("e^(-st)").
+ * Lowered: subscript digits ("ω₀"); a lowered letter stays as it is ("ωd").
+ * Measured on the fake semester's PDFs: body 13 pt, exponents 10.8 pt raised 4.4, indices lowered 2.6.
+ */
+function scripted(g: Glyph, body: number, base: number): string {
+	const s = g.str;
+	if (!s.trim() || !g.size || g.size >= body * 0.9) return s;
+	const dy = g.y - base;
+	if (Math.abs(dy) < body * 0.12 || Math.abs(dy) > body * 0.8) return s;
+	const t = s.trim();
+	const map = dy > 0 ? SUP : SUB;
+	if ([...t].every((ch) => map[ch])) return [...t].map((ch) => map[ch]).join("");
+	if (dy < 0) return s;
+	return t.length === 1 ? `^${t}` : `^(${t})`;
+}
+
 function toLine(glyphs: Glyph[]): Line | null {
 	const visible = glyphs.filter((g) => g.str.trim());
 	const first = visible[0];
 	if (!first) return null;
+	const body = Math.max(...visible.map((g) => g.size));
+	const base = visible.find((g) => g.size >= body * 0.95)?.y ?? first.y;
 	const rtl = glyphs.filter((g) => g.str && g.rtl).length > glyphs.filter((g) => g.str).length / 2;
 	// pdfjs streams right-to-left words in visual order: read them back right to left.
 	const ordered = rtl ? [...glyphs].sort((p, q) => q.x - p.x) : glyphs;
@@ -87,7 +111,7 @@ function toLine(glyphs: Glyph[]): Line | null {
 		const size = g.size || 1;
 		const apart = prevEnd !== null && (g.x - prevEnd > size * 0.25 || g.x < prevEnd - size * 2);
 		if (!rtl && apart && g.str && !/\s$/.test(joined) && !/^\s/.test(g.str)) joined += " ";
-		joined += g.str;
+		joined += rtl || g.rotated ? g.str : scripted(g, body, base);
 		if (g.str) prevEnd = g.x + g.width;
 	}
 	const text = clean(joined).replace(/\s+/g, " ").trim();

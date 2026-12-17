@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PaperclipIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
-import { BROWSER_NOTICE } from "@/components/file-path-drop-zone";
+import { appendToPrimaryInput } from "@/components/dictation";
+import { filesFromInput, uploadToChat } from "@/components/upload-files";
+
+/** Dispatched on the editor with `detail: File[]` (pasted images): the button uploads them like picked files. */
+export const ATTACH_FILES_EVENT = "lh:attach-files";
 
 /** Picked files → the rooted paths an editor chips (issue #285), via the
  *  desktop bridge. Same validity rule as drops: a file without a usable
@@ -39,13 +43,6 @@ export function attachmentPopupPlacement(button: { left: number; right: number }
 	};
 }
 
-const noSubscribe = () => () => {};
-/** The bridge is fixed for the window's life; the server render is always
- *  the browser case, so hydration never mismatches. */
-function useDesktopPaths(): boolean {
-	return useSyncExternalStore(noSubscribe, () => Boolean(window.lh?.getPathForFile), () => false);
-}
-
 /**
  * The attach button (issue #285): the picker's twin of a file drop — files
  * stay where they are and only their quoted paths enter the draft, at the
@@ -57,7 +54,6 @@ function useDesktopPaths(): boolean {
  */
 export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HTMLDivElement | null> }) {
 	const pickerRef = useRef<HTMLInputElement>(null);
-	const desktop = useDesktopPaths();
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const popupRef = useRef<HTMLDivElement>(null);
 	const choosingFolder = useRef(false);
@@ -97,13 +93,41 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 		document.addEventListener("pointerdown", dismissOutside);
 		return () => document.removeEventListener("pointerdown", dismissOutside);
 	}, [open, notice]);
+	/** Plain browser: a real upload into the session's folder library; the draft names the files. */
+	const browserUpload = async (items: ReturnType<typeof filesFromInput>) => {
+		if (!items.length) return;
+		setNotice("Uploading…");
+		try {
+			const { notice: n, draft } = await uploadToChat(items, (p) => setNotice(`Uploading file ${p.index} of ${p.count}: ${p.name} (${p.total ? Math.round((p.sent / p.total) * 100) : 100}%)`));
+			if (draft) appendToPrimaryInput(draft);
+			setNotice(n);
+		} catch { setNotice("Upload failed."); }
+	};
+	useEffect(() => {
+		const editor = editorRef.current;
+		if (!editor) return;
+		const onFiles = (event: Event) => {
+			const files = (event as CustomEvent<unknown>).detail;
+			if (Array.isArray(files) && files.every((f) => f instanceof File)) void browserUpload(files.map((file: File) => ({ file, rel: file.name })));
+		};
+		editor.addEventListener(ATTACH_FILES_EVENT, onFiles);
+		return () => editor.removeEventListener(ATTACH_FILES_EVENT, onFiles);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- browserUpload only uses state setters and module functions
+	}, [editorRef]);
 	const chooseFolder = async () => {
 		if (choosingFolder.current) return;
 		const editor = editorRef.current;
 		const choose = window.lh?.chooseAttachmentFolder;
 		setOpen(false);
 		setNotice("");
-		if (!choose) { setNotice(BROWSER_NOTICE); return; }
+		if (!choose) {
+			// Plain browser: a throwaway directory picker (never in the DOM), then a real upload.
+			const picker = document.createElement("input");
+			picker.type = "file"; picker.multiple = true; picker.setAttribute("webkitdirectory", "");
+			picker.onchange = () => { void browserUpload(filesFromInput(picker.files)); };
+			picker.click();
+			return;
+		}
 		choosingFolder.current = true;
 		try {
 			const chosen = await choose();
@@ -127,21 +151,22 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 				data-testid="attach-files-input"
 				onChange={(e) => {
 					const resolve = window.lh?.getPathForFile;
-					const { paths } = resolve ? pathsForFiles(Array.from(e.currentTarget.files ?? []), resolve) : { paths: [] };
-					if (paths.length > 0) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+					if (resolve) {
+						const { paths } = pathsForFiles(Array.from(e.currentTarget.files ?? []), resolve);
+						if (paths.length > 0) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+					} else void browserUpload(filesFromInput(e.currentTarget.files));
 					e.currentTarget.value = ""; // allow re-picking the same file
 				}}
 			/>
-			<Hint label={desktop ? "Attach files or a folder" : BROWSER_NOTICE}>
+			<Hint label="Attach files, a folder or a .zip">
 				<button
 					ref={buttonRef}
 					type="button"
 					aria-label="Attach files"
-					aria-disabled={!desktop}
-					aria-haspopup="menu"
+										aria-haspopup="menu"
 					aria-expanded={open}
 					data-testid="attach-files"
-					onClick={() => { if (desktop) { setNotice(""); setOpen(!open); } }}
+					onClick={() => { setNotice(""); setOpen(!open); }}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
 					<PaperclipIcon className="size-4" />

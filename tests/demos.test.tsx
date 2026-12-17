@@ -264,7 +264,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /Research agent/);
+		assert.match(html, /Looking it up|Looked it up/);
 		assert.match(html, /web_search: (&quot;|")plato/);
 		assert.ok(!html.includes("Dispatched (job j1.)") || true, "ack text is not the display");
 	});
@@ -275,7 +275,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /Research agent/);
+		assert.match(html, /Looking it up|Looked it up/);
 		assert.match(html, /Dispatched…/);
 	});
 
@@ -285,8 +285,8 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /Research agent/);
-		assert.match(html, /finished/);
+		assert.match(html, /Looking it up|Looked it up/);
+		assert.match(html, /Looked it up/);
 		assert.ok(!html.includes("web_search"), "no stale activity line once settled");
 	});
 
@@ -296,7 +296,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /failed/);
+		assert.match(html, /Could not look it up/);
 	});
 
 	it("renders nothing for a still-streaming tool input", () => {
@@ -326,7 +326,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<PdfJobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /PDF reader/);
+		assert.match(html, /Reading the PDF|Read the PDF/);
 		assert.match(html, /pdf_render/);
 	});
 
@@ -346,8 +346,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<PdfJobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /PDF reader/);
-		assert.match(html, /finished/);
+		assert.match(html, /Read the PDF/);
 	});
 });
 
@@ -425,10 +424,9 @@ describe("steer card rendering (the delivered artifact)", () => {
 			},
 		);
 		const html = renderToStaticMarkup(<SubagentSteerCard message={projectNative([steer])[0] as never} />);
-		assert.match(html, /Research/);
-		assert.match(html, /complete/);
+		assert.match(html, /Looked it up/);
 		assert.match(html, /2 sources/);
-		assert.match(html, /view brief/, "the expansion affordance is offered");
+		assert.match(html, /show what it found/, "the expansion affordance is offered");
 		// the one-liner is a native <details> — collapsed by default, so the
 		// brief + sources ride in the DOM but never clutter the transcript
 		// until the learner opens them (the wave-1 "view full research" ask)
@@ -450,9 +448,8 @@ describe("steer card rendering (the delivered artifact)", () => {
 			},
 		);
 		const html = renderToStaticMarkup(<SubagentSteerCard message={projectNative([steer])[0] as never} />);
-		assert.match(html, /PDF/);
-		assert.match(html, /reading complete/);
-		assert.match(html, /read 1 page/, "the badge counts READ pages, not search hits");
+		assert.match(html, /Read the PDF/);
+		assert.match(html, /1 page/, "the badge counts READ pages, not search hits");
 		assert.match(html, /<details[^>]*data-testid="pdf-complete-badge"/, "a real disclosure like the research badge");
 		assert.ok(!/<details[^>]*open/.test(html), "collapsed by default");
 		assert.ok(html.includes("power rule"), "the brief rides inside the details");
@@ -764,7 +761,7 @@ describe("visual maker (fake model + fake headless)", () => {
 
 // ─── 5. job runners + dispatch ───────────────────────────────────────────────
 
-const DEMO_INPUT = { title: "Compound interest", brief: "Slider for rate, curve of growth over 30 years." };
+const DEMO_INPUT = { title: "Compound interest", brief: "Slider for rate, curve of growth over 30 years.", discovery: "The last decade adds more than the first two.", theirWords: "snowball", steps: "Set rate to 7%. Predict year 30." };
 
 function waitFor(cond: () => boolean, timeoutMs = 5000, what = "condition"): Promise<void> {
 	return new Promise((resolve, reject) => {
@@ -1004,8 +1001,9 @@ describe("tool + renderer registry wiring", () => {
 		for (const name of ["demo", "visual", "research", "pdf"] as const) {
 			assert.equal(typeof (tools[name] as { execute?: unknown }).execute, "function", `${name} executes server-side — fire-and-forget ack per THE ASYNC PROTOCOL`);
 		}
-		assert.equal(Value.Check(demoInputSchema, { title: "T", brief: "b" }), true);
-		assert.equal(Value.Check(demoInputSchema, { brief: "b" }), false, "demo requires a title");
+		assert.equal(Value.Check(demoInputSchema, { title: "T", brief: "b", discovery: "d", theirWords: "w", steps: "s" }), true);
+		assert.equal(Value.Check(demoInputSchema, { title: "T", brief: "b" }), false, "demo requires what they will discover, their words and the steps");
+		assert.equal(Value.Check(demoInputSchema, { brief: "b", discovery: "d", theirWords: "w", steps: "s" }), false, "demo requires a title");
 		assert.equal(Value.Check(visualInputSchema, { brief: "b" }), true);
 		assert.equal(Value.Check(visualInputSchema, {}), false, "visual requires a brief");
 		assert.equal(Value.Check(pdfInputSchema, { path: "/tmp/doc.pdf", question: "q" }), true);

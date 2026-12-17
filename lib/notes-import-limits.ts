@@ -1,6 +1,5 @@
-/** One import request: file bytes plus a bounded allowance for multipart metadata. */
-export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
-export const MAX_IMPORT_BODY_BYTES = 26 * 1024 * 1024;
+/** The proxy's request-body ceiling. Not a file limit: files travel in 8 MB chunks, so no request is ever larger than this. */
+export const MAX_IMPORT_BODY_BYTES = 20 * 1024 * 1024;
 export const IMPORT_EXTENSIONS = /\.(?:md|markdown|txt|pdf)$/i;
 
 /** Contributor's relative-path contract: identity only, never a disk path.

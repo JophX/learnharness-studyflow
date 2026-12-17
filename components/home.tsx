@@ -146,7 +146,7 @@ export function Home({
 			// chains among them); the prompt stays the learner's own words.
 			const target = await starterRef.current.start({
 				title: t,
-				...(mode === "practice" ? { kind: "practice" } : {}),
+				kind: mode === "practice" ? "practice" : "companion", // a typed start is a conversation that becomes the lesson in place
 				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong));
 			router.push(target);
@@ -204,6 +204,8 @@ export function Home({
 				<div className="pointer-events-auto">
 					<SidebarToggle />
 				</div>
+				<button type="button" onClick={() => router.push("/concepts")} data-testid="graph-to-concepts"
+					className="pointer-events-auto rounded-lg border bg-card/85 px-2.5 py-1 text-xs text-muted-foreground backdrop-blur hover:bg-accent">Concepts map</button>
 			</header>
 
 			{/* New session — same floating blob as the chat composer, docked
@@ -296,6 +298,7 @@ export function Home({
 					    pills write /api/settings/models). */}
 					<StatsBar
 						dictationSlot={<DictationBar dictation={dictation} />}
+						quiet
 						turns={[] as TurnUsage[]}
 						leadingSlot={
 							<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
@@ -306,7 +309,7 @@ export function Home({
 										data-testid={`home-mode-${m}`}
 										onClick={() => setMode(m)}
 										className={
-											"flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
+											"flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs uppercase tracking-wider transition-colors " +
 											(mode === m
 												? "bg-accent text-foreground"
 												: "text-muted-foreground hover:text-foreground")

@@ -33,6 +33,8 @@ export interface DemoBuilderInput {
 export interface DemoBuilderOptions {
 	/** Test seam: scripted engine; production uses the demoBuilder role. */
 	engine?: PiEngine;
+	/** Lab builder only: the engine of its one revise round (Opus). */
+	reviseEngine?: PiEngine;
 	headless?: HeadlessApi;
 	/** Max agent steps (each write/run/fix is one step). Default 24 ≈ 6 cycles. */
 	maxSteps?: number;
@@ -46,28 +48,53 @@ export interface DemoBuilderOptions {
 	chatId?: string;
 }
 
-const INSTRUCTIONS = `You are a demo builder — a specialist sub-agent inside a learning application. You
-receive a brief for ONE interactive teaching instrument and deliver a single self-contained HTML document
-that runs it. You never see the lesson; the brief is everything you know.
+const INSTRUCTIONS = `You are a demo builder, a specialist sub-agent inside a learning application. You receive a brief for ONE
+interactive teaching instrument and deliver a single self-contained HTML document that runs it. You never see the
+lesson; the brief is everything you know.
+
+What a good demo is for: a learner finds out HOW something works by changing it and watching the mechanism respond. It
+shows the mechanism, not just the result; it is minimal (one discovery, nothing else); it names things in the learner's
+words from the brief, with the standard term beside them; and it is the same idea the teacher is teaching, so a
+learner who leaves it can say what they saw. A picture with sliders that move without showing why is a failure.
+
+Example of a good one. Brief: "Learning rate in gradient descent; the learner believes bigger is always faster."
+A curve with a ball, one slider "step size", a live line "x_new = x - step * slope = 2.0 - 0.8 * 3.0 = -0.4" with the
+current numbers, presets "small", "just right", "too big", reset. Try-this step 4: "Set step size to 1.1. Watch the ball
+jump past the minimum and climb: each jump overshoots by more than the last." Nothing else on the screen.
 
 Runtime contract (the document runs in a sandboxed iframe, sandbox="allow-scripts", opaque origin):
-- Single file. Vanilla JS + Canvas 2D or SVG. CDN imports (e.g. a plotting or math library) are allowed
-  when they genuinely help — but prefer dependency-free; you own the failure if a CDN import fails.
-- NO localStorage, sessionStorage, or document.cookie — the sandbox makes them throw.
-- The parent sizes the iframe to the document height automatically; just build normal flowing layout.
-  Make the demo fill the width and size its own height sensibly.
+- Single file. Vanilla JS + Canvas 2D or SVG. CDN imports are allowed when they genuinely help; prefer
+  dependency-free, since you own the failure if one fails.
+- NO localStorage, sessionStorage or document.cookie; the sandbox makes them throw.
+- The parent sizes the iframe to the document height; build normal flowing layout that fills the width.
+- Clean light background so it reads on any card. At 760px wide stay under 1300px tall, controls beside what they change.
+- No horizontal scrolling at any width from 360px up: box-sizing: border-box, max-width: 100%, flexible layout, an SVG
+  viewBox or a canvas that redraws to its container's width.
+- Every control named in the brief exists and does the thing. Controls have labels; sliders and inputs show their
+  current value. Use requestAnimationFrame for animation.
 
-Build quality:
-- The demo must directly serve the brief: every control named in the brief must exist and do the thing.
-- Controls need labels; sliders/inputs need current-value readouts. A learner should operate it unguided.
-- Smooth enough interaction; requestAnimationFrame for animation, not setInterval when it matters.
-- Dark-mode neutral: pick a clean light background for the demo area so it reads on any card.
+Teaching rules:
+- GUIDED STEPS. An element with the attribute data-try beside the instrument, headed "Try this", holding 3 to 6 numbered
+  steps. Each is one specific action on a specific target ("Drag p down to 0.01") plus what to look for and why. The last
+  step exposes the wrong picture or the surprise named in the brief. Tick a step off when the learner reaches its state.
+- SHOW THE ARITHMETIC. Beside the picture, the live formula with the current numbers substituted in.
+- COMPUTE, NEVER HARD-CODE. Every number on screen, including those in the steps, comes from the code that draws the
+  picture. Before finishing, probe two values against what you can work out by hand.
+- PRESETS. A button for each case that matters, so any step is one click away, and a reset.
+
+Do: lay the screen out around the one discovery; cut what does not serve it; use the brief's words. Don't: say
+"explore" or "play with", add decorative animation, add controls the brief did not ask for, type numbers into text that
+the code does not compute, or make the learner scroll sideways or hunt. If the brief is ambiguous, build the simplest
+reading that still produces its discovery and say which reading in your notes.
 
 THE HOUSE RULE — never deliver untested:
 1. Call write_demo with the complete HTML document.
 2. Call run_demo. It loads the file in a headless browser, waits ~2s, and reports console errors, uncaught
-   errors (window.onerror), and failed requests. Optionally pass a probe: a JS expression evaluated in
-   the page (e.g. "typeof window.simulate === 'function'" or a state assertion) to check deeper.
+   errors (window.onerror), and failed requests. It then checks the page as a learner would use it: the data-try
+   steps exist, nothing overflows at 760px or 400px wide, and moving each slider or pressing each button
+   changes something on screen without an error. A control that changes nothing fails the run.
+   Optionally pass a probe: a JS expression evaluated in the page (e.g. "typeof window.simulate === 'function'"
+   or a state assertion) to check deeper.
 3. If run_demo reports problems, FIX the document and call write_demo again, then run_demo again.
    Iterate until run_demo reports PASSED.
 4. Only then finish. Your final message is 1-3 sentences of NOTES for the teacher (what the demo shows,
@@ -148,6 +175,7 @@ export function createDemoBuilderTools(
 
 function summarizeCounts(result: DemoRunResult): string {
 	const counts = [
+		(result.usability?.length ?? 0) > 0 ? `${result.usability!.length} usability problem${result.usability!.length === 1 ? "" : "s"}` : null,
 		result.consoleErrors.length > 0 ? `${result.consoleErrors.length} console error${result.consoleErrors.length === 1 ? "" : "s"}` : null,
 		result.pageErrors.length > 0 ? `${result.pageErrors.length} page error${result.pageErrors.length === 1 ? "" : "s"}` : null,
 		result.failedRequests.length > 0 ? `${result.failedRequests.length} failed request${result.failedRequests.length === 1 ? "" : "s"}` : null,
@@ -170,6 +198,8 @@ function formatRunResult(result: DemoRunResult): string {
 		sections.push(`Uncaught errors:\n${result.pageErrors.slice(0, 10).map((e) => `- ${e}`).join("\n")}`);
 	if (result.failedRequests.length > 0)
 		sections.push(`Failed requests:\n${result.failedRequests.slice(0, 10).map((r) => `- ${r}`).join("\n")}`);
+	if (result.usability?.length)
+		sections.push(`Usability problems:\n${result.usability.slice(0, 10).map((p) => `- ${p}`).join("\n")}`);
 	sections.push("Fix the document (write_demo) and re-test (run_demo).");
 	return sections.join("\n");
 }
@@ -177,7 +207,7 @@ function formatRunResult(result: DemoRunResult): string {
 /** Short summary of a run for failure notes. */
 function failureSummary(result: DemoRunResult | null): string {
 	if (!result) return "never tested";
-	const details = [...result.consoleErrors, ...result.pageErrors, ...result.failedRequests].slice(0, 5);
+	const details = [...result.consoleErrors, ...result.pageErrors, ...result.failedRequests, ...(result.usability ?? [])].slice(0, 5);
 	return details.length > 0 ? `${summarizeCounts(result)} — ${details.join(" | ")}` : summarizeCounts(result);
 }
 
@@ -196,7 +226,7 @@ export async function runDemoBuilder(input: DemoBuilderInput, opts: DemoBuilderO
 
 	const prompt = [
 		`Demo title: ${title}`,
-		`Brief (all you know about the lesson — this comes from the teacher, verbatim):`,
+		`Brief (all you know about the lesson and the learner; this comes from the teacher, verbatim):`,
 		brief,
 		"",
 		"Build the demo, test it with run_demo, iterate until PASSED, then finish with your notes.",
@@ -243,6 +273,13 @@ export async function runDemoBuilder(input: DemoBuilderInput, opts: DemoBuilderO
 			return { title, html: "", tested: true, notes: `FAILED: final verification crashed — ${msg}` };
 		}
 		state.lastResult = verify;
+		// It runs, but the builder stopped with usability problems left: a working
+		// demo is still worth delivering, and the teacher is told what is wrong.
+		const onlyUsability = !verify.ok && verify.consoleErrors.length + verify.pageErrors.length + verify.failedRequests.length === 0;
+		if (onlyUsability) {
+			const known = `Known problems: ${(verify.usability ?? []).join(" ")}`;
+			return { title, html: state.html, tested: true, notes: [notes(finalText), known].filter(Boolean).join(" ") };
+		}
 		if (!verify.ok) {
 			return {
 				title,

@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { dedupedFetch } from "@/lib/dedupe-fetch";
 import { Loader2Icon, MicIcon } from "lucide-react";
 import { useSettingsDialog } from "@/components/settings/settings-dialog";
 import { Hint } from "@/components/ui/hint";
 import { deepgramListenUrl, type DictationLanguage } from "@/src/core";
 import { useDictationLanguage } from "@/components/dictation-preference";
 import { setDictationActive } from "@/components/dictation-state";
+import { PcmChunker, encodeWav, joinTranscripts, previewFromResults, previewTail, settledText } from "@/components/dictation-chunks";
 export { isDictationActive } from "@/components/dictation-state";
 
 /**
@@ -107,7 +109,7 @@ export const DEEPGRAM_KEY_ID = "DEEPGRAM_API_KEY";
  * the token route's raw 503 message is dev-speak ("add it to auth.json
  * (desktop) or .env.local (dev)") — the surface says the short truth
  * instead. Exported for pins; the errored idle button's click recognizes
- * it and deep-links Settings → Keys → the Deepgram row. */
+ * it and deep-links Settings → Providers → the Deepgram row. */
 export const DICTATION_KEYLESS = "Dictation needs a Deepgram key";
 
 /** Mint a fresh short-lived token (the route holds the real key
@@ -120,9 +122,13 @@ async function mintFreshToken(): Promise<string> {
 	const res = await fetch("/api/stt/token");
 	const data = (await res.json()) as { token?: string; message?: string };
 	if (!res.ok || !data.token) {
-		if (res.status === 503) throw new Error(DICTATION_KEYLESS);
+		if (res.status === 503) {
+			keyless = true;
+			throw new Error(DICTATION_KEYLESS);
+		}
 		throw new Error(data.message ?? `token route ${res.status}`);
 	}
+	keyless = false;
 	return data.token;
 }
 
@@ -163,6 +169,18 @@ export function createWarmMinter(
 }
 
 const warmTokens = createWarmMinter(mintFreshToken);
+/** Set once the token route says there is no Deepgram key: the background pre-mint then stops, so
+ *  a keyless app (local Whisper or the browser engine) does not log a 503 on every page. A press
+ *  of Dictate still mints, so a key added later is found. */
+let keyless = false;
+const prewarm = () => {
+	if (keyless || typeof window === "undefined") return;
+	// Ask the voice status first: with no Deepgram key there is nothing to pre-mint (and no 503 to log).
+	void voiceStatus().then((s) => {
+		if (s?.deepgram === false) keyless = true;
+		else warmTokens.refresh();
+	});
+};
 
 /* Persistent capture graph (mitigation C, owner 2026-09-27): one
  * app-lifetime AudioContext + a module-load memo. Created under the
@@ -188,6 +206,86 @@ export function rmsToMeter(rms: number): number {
 	const db = 20 * Math.log10(rms);
 	const t = (db - METER_FLOOR_DB) / (METER_CEILING_DB - METER_FLOOR_DB);
 	return Math.max(0, Math.min(1, t));
+}
+
+/* Free browser engine (Web Speech API; Edge/Chrome). Used when the Deepgram
+ * token cannot be minted (no key) — the Deepgram path is untouched. */
+type BrowserRecognitionEvent = {
+	resultIndex: number;
+	results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
+};
+type BrowserRecognition = {
+	continuous: boolean;
+	interimResults: boolean;
+	lang: string;
+	onstart: (() => void) | null;
+	onresult: ((ev: BrowserRecognitionEvent) => void) | null;
+	onerror: ((ev: { error: string }) => void) | null;
+	onend: (() => void) | null;
+	start: () => void;
+	stop: () => void;
+	abort: () => void;
+};
+type BrowserRecognitionCtor = new () => BrowserRecognition;
+
+function browserRecognitionCtor(): BrowserRecognitionCtor | null {
+	if (typeof window === "undefined") return null;
+	const w = window as unknown as { SpeechRecognition?: BrowserRecognitionCtor; webkitSpeechRecognition?: BrowserRecognitionCtor };
+	return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+/** True when the browser's own speech recognition exists (free dictation). */
+export function browserDictationAvailable(): boolean {
+	return browserRecognitionCtor() !== null;
+}
+
+const BROWSER_REGION: Record<string, string> = {
+	en: "en-US", sv: "sv-SE", de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT", nl: "nl-NL", pt: "pt-PT",
+	ja: "ja-JP", ko: "ko-KR", zh: "zh-CN", "zh-Hans": "zh-CN", "zh-Hant": "zh-TW", da: "da-DK", fi: "fi-FI",
+	no: "nb-NO", pl: "pl-PL", ru: "ru-RU", tr: "tr-TR", uk: "uk-UA", he: "he-IL", hi: "hi-IN", ar: "ar-SA",
+	el: "el-GR", cs: "cs-CZ", hu: "hu-HU", ro: "ro-RO", id: "id-ID", bg: "bg-BG", hr: "hr-HR", sk: "sk-SK",
+	sl: "sl-SI", lt: "lt-LT", lv: "lv-LV", et: "et-EE", ca: "ca-ES", ms: "ms-MY", vi: "vi-VN", th: "th-TH",
+};
+
+/* Local engine: Whisper on this computer (install-voices.cmd, faster-whisper).
+ * The run is recorded and transcribed once, at stop: the same deferred-buffer
+ * shape as the other engines (text lands when the run ends). Preferred over the
+ * browser engine when installed: private, offline, and good at Swedish. */
+let voiceStatusCache: Promise<{ stt?: string | null; deepgram?: boolean } | null> | null = null;
+function voiceStatus(): Promise<{ stt?: string | null; deepgram?: boolean } | null> {
+	voiceStatusCache ??= dedupedFetch("/api/voice", { cache: "no-store", shareMs: 60_000 })
+		.then((r) => (r.ok ? (r.json() as Promise<{ stt?: string | null; deepgram?: boolean }>) : null))
+		.catch(() => null);
+	return voiceStatusCache;
+}
+export function localDictationAvailable(): Promise<boolean> {
+	if (typeof window === "undefined" || typeof MediaRecorder === "undefined") return Promise.resolve(false);
+	return voiceStatus().then((s) => Boolean(s?.stt));
+}
+
+/** Dictation language preference -> the local Whisper query: the chosen language, never detected per chunk
+ *  (13 Nov: English speech came back with a Swedish sentence in the middle). */
+export function whisperQuery(language: DictationLanguage): string {
+	return `lang=${language.split("-")[0]!.toLowerCase()}`;
+}
+
+/** The folder or document the page is about, so local Whisper is told that course's own terms
+ *  (/folder/<slug>, /doc/<id>, or ?folder= / ?doc= on any page). */
+export function whisperContext(pathname: string, search: string): string {
+	const f = pathname.match(/^\/folder\/([^/?#]+)/);
+	if (f) return `&folder=${f[1]}`;
+	const d = pathname.match(/^\/doc\/([^/?#]+)/);
+	if (d) return `&doc=${d[1]}`;
+	const q = new URLSearchParams(search);
+	const folder = q.get("folder");
+	if (folder) return `&folder=${encodeURIComponent(folder)}`;
+	const doc = q.get("doc");
+	return doc ? `&doc=${encodeURIComponent(doc)}` : "";
+}
+
+/** Dictation language preference (a Deepgram code) -> BCP-47 tag for the browser engine. */
+export function browserRecognitionLang(language: DictationLanguage, _navigatorLanguage?: string): string {
+	return BROWSER_REGION[language] ?? language;
 }
 
 /**
@@ -248,6 +346,8 @@ export type Dictation = {
 	phase: DictationPhase;
 	/** Terminal-state explanation, shown inside the wide button (cleared on the next start). */
 	error: string | null;
+	/** Live text from the browser engine while local Whisper works; replaced by Whisper's text at the end. */
+	preview: string;
 	/** Latest observed RMS, 0..1 — sampled by the meter's own tick, never reset. */
 	levelRef: { current: number };
 	/** Not idle — from the click until the stop completes (the optimistic window). */
@@ -320,6 +420,16 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 	/** Resolvers waiting for the run to fully end (finish(), owner
 	 *  2026-10-01): released by cleanup() — every terminal path runs it. */
 	const waitersRef = useRef<Array<() => void>>([]);
+	/** The free browser engine's recognizer, while a run uses it. */
+	const recRef = useRef<BrowserRecognition | null>(null);
+	/** Set when the user (not the engine) ended the run — no auto-restart. */
+	const recStopRef = useRef(false);
+	/** The local engine's run (chunked Whisper), while a run uses it. */
+	const localRef = useRef<{ feed: (frame: Int16Array) => void; finish: () => Promise<{ text: string; error: string | null }> } | null>(null);
+	/** The live browser-engine preview shown while Whisper works; replaced by Whisper's text. */
+	const previewStopRef = useRef<(() => void) | null>(null);
+	const previewTextRef = useRef("");
+	const [preview, setPreview] = useState("");
 
 	/** Flush the buffered transcript into the primary input — question claim
 	 *  first, composer fallback. Called exactly once per run, at cleanup; the
@@ -341,6 +451,19 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 			safetyRef.current = null;
 		}
 		pendingRef.current = [];
+		const rec = recRef.current;
+		recRef.current = null;
+		if (rec) {
+			rec.onstart = rec.onresult = rec.onerror = rec.onend = null;
+			try {
+				rec.abort(); // tearing down: abort on an already-stopped recognizer throws, and there is nothing to recover
+			} catch {}
+		}
+		localRef.current = null;
+		previewStopRef.current?.();
+		previewStopRef.current = null;
+		previewTextRef.current = "";
+		setPreview("");
 		for (const track of streamRef.current?.getTracks() ?? []) track.stop();
 		streamRef.current = null;
 		sourceRef.current?.disconnect();
@@ -352,7 +475,7 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 		wsRef.current = null;
 		if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
 			try {
-				ws.close();
+				ws.close(); // tearing down: closing a socket that is already gone throws, and there is nothing to recover
 			} catch {}
 		}
 		setPhase("idle");
@@ -362,7 +485,7 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 		for (const w of waitersRef.current.splice(0)) w();
 		// Pre-mint for the next run (mitigation D) — best-effort; a keyless
 		// page just doesn't warm.
-		if (warmNext) warmTokens.refresh();
+		if (warmNext) prewarm();
 	}, []);
 
 	/** Open the Deepgram socket and wire its messages. `gen` guards staleness. */
@@ -430,6 +553,182 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 		[cleanup],
 	);
 
+	/** Dictate with the browser's own engine (no Deepgram key). Finals collect
+	 *  in the same deferred buffer; ending flows through cleanup()/flush(). */
+	const startBrowser = useCallback(
+		(gen: number, language: DictationLanguage) => {
+			const Ctor = browserRecognitionCtor();
+			if (!Ctor) {
+				setError(DICTATION_KEYLESS);
+				cleanup();
+				return;
+			}
+			recStopRef.current = false;
+			const tag = browserRecognitionLang(language, typeof navigator !== "undefined" ? navigator.language : undefined);
+			let quickEnds = 0;
+			let startedAt = 0;
+			const begin = () => {
+				const rec = new Ctor();
+				rec.continuous = true;
+				rec.interimResults = false;
+				rec.lang = tag;
+				rec.onstart = () => {
+					if (gen !== genRef.current) return;
+					startedAt = Date.now();
+					setPhase((p) => (p === "connecting" ? "recording" : p));
+				};
+				rec.onresult = (ev) => {
+					if (gen !== genRef.current) return;
+					for (let i = ev.resultIndex; i < ev.results.length; i++) {
+						const r = ev.results[i];
+						if (!r?.isFinal) continue;
+						const text = r[0]?.transcript.trim();
+						if (text) bufferRef.current.push(text);
+					}
+				};
+				rec.onerror = (ev) => {
+					if (gen !== genRef.current) return;
+					// no-speech / aborted: the engine ends itself; onend restarts.
+					if (ev.error === "no-speech" || ev.error === "aborted") return;
+					setError(
+						ev.error === "not-allowed" || ev.error === "service-not-allowed"
+							? "Microphone permission denied"
+							: ev.error === "network"
+								? "Browser speech service unreachable"
+								: ev.error === "language-not-supported"
+									? `Browser dictation does not support ${tag}`
+									: `Browser dictation failed (${ev.error})`,
+					);
+					cleanup();
+				};
+				rec.onend = () => {
+					if (gen !== genRef.current) return;
+					if (recStopRef.current) {
+						cleanup(); // user ended: the last finals have landed
+						return;
+					}
+					// Chromium ends after silence: restart while the user hasn't stopped.
+					// A run of instant ends means the engine can't listen — give up.
+					quickEnds = Date.now() - startedAt < 400 ? quickEnds + 1 : 0;
+					if (quickEnds > 4) {
+						setError("Browser dictation stopped unexpectedly");
+						cleanup();
+						return;
+					}
+					try {
+						begin();
+					} catch {
+						setError("Browser dictation stopped unexpectedly");
+						cleanup();
+					}
+				};
+				recRef.current = rec;
+				rec.start();
+			};
+			try {
+				begin();
+			} catch (e) {
+				setError(e instanceof Error ? e.message : "Browser dictation unavailable");
+				cleanup();
+			}
+		},
+		[cleanup],
+	);
+
+	/** Dictate with local Whisper: record the run, transcribe it at stop. */
+	/** Live preview from the browser engine while Whisper works. Best-effort: any failure
+	 *  just leaves the preview empty. Whisper's text replaces it when the run ends. */
+	const startPreview = useCallback((gen: number, language: DictationLanguage) => {
+		const Ctor = browserRecognitionCtor();
+		if (!Ctor) return;
+		const tag = browserRecognitionLang(language, typeof navigator !== "undefined" ? navigator.language : undefined);
+		let live = true;
+		let banked = "";
+		let quickEnds = 0;
+		let startedAt = 0;
+		let rec: BrowserRecognition | null = null;
+		const begin = () => {
+			const r = new Ctor();
+			r.continuous = true;
+			r.interimResults = true;
+			r.lang = tag;
+			r.onstart = () => { startedAt = Date.now(); };
+			r.onresult = (ev) => {
+				if (!live || gen !== genRef.current) return;
+				const text = `${banked} ${previewFromResults(ev.results)}`.trim();
+				previewTextRef.current = text;
+				setPreview(text);
+			};
+			r.onerror = (ev) => {
+				if (ev.error === "not-allowed" || ev.error === "service-not-allowed" || ev.error === "network" || ev.error === "language-not-supported") live = false;
+			};
+			r.onend = () => {
+				if (!live || gen !== genRef.current) return;
+				banked = previewTextRef.current;
+				quickEnds = Date.now() - startedAt < 400 ? quickEnds + 1 : 0;
+				if (quickEnds > 4) { live = false; return; }
+				try { begin(); } catch { live = false; }
+			};
+			rec = r;
+			r.start();
+		};
+		try { begin(); } catch { return; }
+		previewStopRef.current = () => {
+			live = false;
+			const r = rec;
+			rec = null;
+			if (!r) return;
+			r.onstart = r.onresult = r.onerror = r.onend = null;
+			try { r.abort(); } catch {} // tearing down a recognizer that may already be stopped
+		};
+	}, []);
+
+	/** Local engine: Whisper on this computer, fed while you speak. The mic PCM is cut into chunks at
+	 *  pauses (hard cap 15 s) and each chunk is transcribed as it closes, so stop only has to finish the
+	 *  last one. Chunks do not overlap; the texts are joined in order. */
+	const startLocal = useCallback(
+		(gen: number, language: DictationLanguage) => {
+			const query = `${whisperQuery(language)}${whisperContext(location.pathname, location.search)}`;
+			const chunker = new PcmChunker();
+			const jobs: Promise<string>[] = [];
+			let firstError: string | null = null;
+			const transcribe = (pcm: Int16Array) => {
+				const prev = jobs[jobs.length - 1] ?? Promise.resolve("");
+				jobs.push(
+					prev.then(async () => {
+						try {
+							const res = await fetch(`/api/voice/stt?${query}`, { method: "POST", body: new Blob([encodeWav(pcm) as BlobPart], { type: "audio/wav" }) });
+							const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+							if (!res.ok) { firstError ??= body.error ?? "Local dictation failed"; return ""; }
+							return body.text ?? "";
+						} catch (e) {
+							firstError ??= e instanceof Error ? e.message : "Local dictation failed";
+							return "";
+						}
+					}),
+				);
+			};
+			const run = {
+				feed: (frame: Int16Array) => {
+					const chunk = chunker.push(frame);
+					if (chunk) transcribe(chunk);
+				},
+				finish: async () => {
+					const tail = chunker.flush();
+					if (tail) transcribe(tail);
+					return { text: joinTranscripts(await Promise.all(jobs)), error: firstError };
+				},
+			};
+			localRef.current = run;
+			// Audio captured while the engine was being chosen (the token wait) is not lost.
+			for (const buf of pendingRef.current) run.feed(new Int16Array(buf));
+			pendingRef.current = [];
+			startPreview(gen, language);
+			setPhase("recording");
+		},
+		[startPreview],
+	);
+
 	const start = useCallback(async () => {
 		setDictationActive(true);
 		setError(null);
@@ -483,6 +782,12 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 				if (msg.type === "level") {
 					levelRef.current = msg.rms ?? 0; // never reset to zero (dictate pattern)
 				} else if (msg.type === "audio") {
+					if (recRef.current) return; // browser engine: the meter only
+					const local = localRef.current;
+					if (local) {
+						local.feed(new Int16Array(msg.buffer!));
+						return;
+					}
 					const ws = wsRef.current;
 					if (ws && ws.readyState === WebSocket.OPEN) ws.send(msg.buffer!);
 					// Mitigation A: not OPEN yet (handshake or reconnect gap) —
@@ -517,6 +822,18 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 			token = await tokenPromise;
 		} catch (e) {
 			if (gen !== genRef.current) return;
+			// No Deepgram token (keyless 503 or otherwise): local Whisper when
+			// installed, else the free browser engine; the meter keeps running.
+			const local = await localDictationAvailable();
+			if (gen !== genRef.current) return;
+			if (local && streamRef.current) {
+				startLocal(gen, language);
+				return;
+			}
+			if (browserDictationAvailable()) {
+				startBrowser(gen, language);
+				return;
+			}
 			setError(e instanceof Error ? e.message : "token unavailable");
 			cleanup();
 			return;
@@ -525,12 +842,39 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 		// Mitigation B: the handshake fires the moment the graph is live,
 		// overlapping any remaining token wait — mic-gated, never before it.
 		openSocket(gen, token, language);
-	}, [openSocket, cleanup, getLanguage]);
+	}, [openSocket, startBrowser, startLocal, cleanup, getLanguage]);
 
 	const stop = useCallback(() => {
 		const gen = genRef.current;
 		if (phase !== "recording" && phase !== "connecting") return;
 		setPhase("stopping");
+
+		const local = localRef.current;
+		if (local) {
+			// Local engine: the mic stops, the last chunk is transcribed, the earlier ones are already done.
+			for (const track of streamRef.current?.getTracks() ?? []) track.stop();
+			streamRef.current = null;
+			sourceRef.current?.disconnect();
+			sourceRef.current = null;
+			workletRef.current?.disconnect();
+			workletRef.current = null;
+			previewStopRef.current?.();
+			previewStopRef.current = null;
+			safetyRef.current = setTimeout(() => {
+				if (gen === genRef.current) {
+					setError("Local dictation took too long");
+					cleanup();
+				}
+			}, 180_000);
+			void local.finish().then(({ text, error }) => {
+				if (gen !== genRef.current) return;
+				const final = settledText(previewTextRef.current, text);
+				if (final) bufferRef.current.push(final);
+				else if (error) setError(error);
+				cleanup();
+			});
+			return;
+		}
 
 		// Mic dies FIRST — no more audio enqueues (dictate pattern). The
 		// per-run nodes die with it; the AudioContext stays (mitigation C).
@@ -541,6 +885,22 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 		workletRef.current?.disconnect();
 		workletRef.current = null;
 
+		const rec = recRef.current;
+		if (rec) {
+			// Browser engine: stop() delivers the pending finals, then onend
+			// runs cleanup(); the safety net covers an engine that never ends.
+			recStopRef.current = true;
+			try {
+				rec.stop();
+			} catch {
+				cleanup();
+				return;
+			}
+			safetyRef.current = setTimeout(() => {
+				if (gen === genRef.current) cleanup();
+			}, 3000);
+			return;
+		}
 		const ws = wsRef.current;
 		if (ws && ws.readyState === WebSocket.OPEN) {
 			try {
@@ -600,7 +960,7 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 	// page owns ONE hook instance, and only the mounted page's listener is
 	// attached.
 	useEffect(() => {
-		warmTokens.refresh(); // pre-mint at mount (mitigation D) — silent if keyless
+		prewarm(); // pre-mint at mount (mitigation D) — once only while keyless
 		return () => {
 			// Navigation cancels capture: invalidate every pending await before
 			// releasing resources, and never append into a different page's input.
@@ -620,6 +980,7 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
 	return {
 		phase,
 		error,
+		preview,
 		levelRef,
 		active: phase !== "idle",
 		toggle,
@@ -643,10 +1004,10 @@ export function useDictation({ append }: { append: (text: string) => void }): Di
  *             (full text in the tooltip), cleared on the next click.
  */
 export function DictationBar({ dictation }: { dictation: Dictation }) {
-	const { phase, error, levelRef, toggle, active, clearError } = dictation;
+	const { phase, error, preview, levelRef, toggle, active, clearError } = dictation;
 	const { open: openSettings } = useSettingsDialog();
 	/** The keyless click (zero-keys wave, owner dictation trio): the errored
-	 *  idle button deep-links Settings → Keys → the Deepgram row and clears
+	 *  idle button deep-links Settings → Providers → the Deepgram row and clears
 	 *  the error — the surface is clean when the user returns. Any other
 	 *  error keeps the old behavior (click = retry, which clears). */
 	const keyless = error === DICTATION_KEYLESS;
@@ -711,7 +1072,7 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
 					}}
 					aria-label={error ? `Dictation failed: ${error}` : "Start dictation"}
 					data-testid="dictation-toggle"
-					className="flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 text-xs text-muted-foreground/70 shadow-lg backdrop-blur transition-colors hover:border-border hover:text-muted-foreground"
+					className="flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 text-xs text-muted-foreground shadow-lg backdrop-blur transition-colors hover:border-border hover:text-muted-foreground"
 				>
 					<MicIcon className="size-3.5" />
 					<span className="max-w-full truncate">{error ?? "Dictate"}</span>
@@ -745,6 +1106,11 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
 					/>
 				))}
 			</div>
+			{preview && (
+				<span className="min-w-0 max-w-[55%] shrink truncate text-xs text-muted-foreground" data-testid="dictation-preview" title={preview}>
+					{previewTail(preview)}
+				</span>
+			)}
 		</div>
 	);
 }

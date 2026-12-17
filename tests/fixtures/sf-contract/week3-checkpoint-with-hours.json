@@ -1,0 +1,50 @@
+{
+ "setup": {
+  "courseId": "MATRIS",
+  "requirements": [
+   {
+    "name": "Module 4",
+    "kind": "assignment",
+    "hours": 4,
+    "ref": "hx:matris:m4"
+   },
+   {
+    "name": "Module 5",
+    "kind": "assignment",
+    "hours": 4,
+    "ref": "hx:matris:m5"
+   }
+  ]
+ },
+ "harness_sync": {
+  "course": "MATRIS",
+  "syncId": "hx-w3s4",
+  "items": [
+   {
+    "ref": "hx:matris:m4",
+    "state": "done",
+    "fraction": 1,
+    "hours": 0.75,
+    "hoursWhy": "measured pace 0.86 over 1.6 h"
+   }
+  ],
+  "minutes": [
+   {
+    "course": "MATRIS",
+    "blockId": "SESS:w3s4",
+    "minutes": 55
+   }
+  ],
+  "metrics": {
+   "windowDays": 21,
+   "earnedMin": 40,
+   "studiedMin": 95,
+   "cpi": 0.42,
+   "etcHours": 0.4,
+   "readiness": {
+    "now": 0.41,
+    "atExam": 0.41
+   }
+  }
+ }
+}

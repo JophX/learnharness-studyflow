@@ -1,0 +1,779 @@
+{
+ "note": "Hand-labelled prerequisite pairs on the fake semester: [a, b] means a must be understood before b. Names as extracted; same-as twins count as one idea. 'ambiguous' pairs are left out of precision and recall. Pooled: pairs predicted by the methods were judged too (positives added, the rest negative). Round 5 pool (5 Nov, after the junk filter named 'estimate'): estimate > maximum likelihood estimator and estimate > unbiased judged true, estimate > sample mean false. After document titles counted (regularization found): variance > regularization judged ambiguous, gradient descent > regularization false. Round 6 (6 Nov, after the concept cap was removed and gradient and consistency became concepts): gradient > backward pass judged true (the backward pass computes gradients), gradient > early layer, variance > consistency and bias > consistency judged ambiguous.",
+ "positive": [
+  [
+   "gradient descent",
+   "learning rate"
+  ],
+  [
+   "gradient descent",
+   "backpropagation"
+  ],
+  [
+   "chain rule",
+   "backpropagation"
+  ],
+  [
+   "forward pass",
+   "backward pass"
+  ],
+  [
+   "forward pass",
+   "backpropagation"
+  ],
+  [
+   "neuron",
+   "neural network"
+  ],
+  [
+   "artificial neuron",
+   "neural network"
+  ],
+  [
+   "activation function",
+   "neural network"
+  ],
+  [
+   "neuron",
+   "multilayer perceptron"
+  ],
+  [
+   "activation function",
+   "multilayer perceptron"
+  ],
+  [
+   "hidden layer",
+   "multilayer perceptron"
+  ],
+  [
+   "weight",
+   "pre activation"
+  ],
+  [
+   "pre activation",
+   "activation"
+  ],
+  [
+   "sigmoid",
+   "logistic regression"
+  ],
+  [
+   "linear regression",
+   "logistic regression"
+  ],
+  [
+   "logistic regression",
+   "softmax"
+  ],
+  [
+   "maximum likelihood",
+   "cross entropy"
+  ],
+  [
+   "sigmoid",
+   "vanishing gradient"
+  ],
+  [
+   "activation function",
+   "vanishing gradient"
+  ],
+  [
+   "backpropagation",
+   "vanishing gradient"
+  ],
+  [
+   "training error",
+   "overfitting"
+  ],
+  [
+   "test set",
+   "overfitting"
+  ],
+  [
+   "overfitting",
+   "cross validation"
+  ],
+  [
+   "linear regression",
+   "normal equations"
+  ],
+  [
+   "matrix",
+   "normal equations"
+  ],
+  [
+   "mean squared error",
+   "normal equations"
+  ],
+  [
+   "supervised learning",
+   "classification"
+  ],
+  [
+   "supervised learning",
+   "linear regression"
+  ],
+  [
+   "supervised learning",
+   "regression"
+  ],
+  [
+   "classification",
+   "logistic regression"
+  ],
+  [
+   "classification",
+   "confusion matrix"
+  ],
+  [
+   "classification",
+   "naive bayes"
+  ],
+  [
+   "bayes' theorem",
+   "naive bayes"
+  ],
+  [
+   "total probability",
+   "bayes' theorem"
+  ],
+  [
+   "probability theory",
+   "random variables"
+  ],
+  [
+   "sample space",
+   "random variables"
+  ],
+  [
+   "random experiment",
+   "sample space"
+  ],
+  [
+   "sample space",
+   "total probability"
+  ],
+  [
+   "random variables",
+   "mass function"
+  ],
+  [
+   "random variables",
+   "density function"
+  ],
+  [
+   "random variables",
+   "distribution"
+  ],
+  [
+   "variance",
+   "standard deviation"
+  ],
+  [
+   "variance",
+   "covariance"
+  ],
+  [
+   "covariance",
+   "correlation"
+  ],
+  [
+   "covariance matrix",
+   "principal component analysis"
+  ],
+  [
+   "eigenvalue",
+   "principal component analysis"
+  ],
+  [
+   "variance",
+   "principal component analysis"
+  ],
+  [
+   "normal distribution",
+   "central limit theorem"
+  ],
+  [
+   "sample mean",
+   "central limit theorem"
+  ],
+  [
+   "variance",
+   "central limit theorem"
+  ],
+  [
+   "random variables",
+   "central limit theorem"
+  ],
+  [
+   "standard deviation",
+   "standard error"
+  ],
+  [
+   "sample mean",
+   "standard error"
+  ],
+  [
+   "standard error",
+   "confidence intervals"
+  ],
+  [
+   "central limit theorem",
+   "confidence intervals"
+  ],
+  [
+   "normal distribution",
+   "confidence intervals"
+  ],
+  [
+   "estimator",
+   "unbiased"
+  ],
+  [
+   "sample mean",
+   "sample variance"
+  ],
+  [
+   "variance",
+   "sample variance"
+  ],
+  [
+   "distribution",
+   "test statistic"
+  ],
+  [
+   "normal distribution",
+   "gaussian noise"
+  ],
+  [
+   "linear regression",
+   "residual"
+  ],
+  [
+   "matrix",
+   "eigenvalue"
+  ],
+  [
+   "variance",
+   "gaussian"
+  ],
+  [
+   "variance",
+   "normal distribution"
+  ],
+  [
+   "likelihood",
+   "maximum likelihood estimator"
+  ],
+  [
+   "estimator",
+   "maximum likelihood estimator"
+  ],
+  [
+   "likelihood",
+   "log likelihood"
+  ],
+  [
+   "distribution",
+   "likelihood"
+  ],
+  [
+   "random variables",
+   "estimator"
+  ],
+  [
+   "sample mean",
+   "estimator"
+  ],
+  [
+   "variance",
+   "unbiased"
+  ],
+  [
+   "variance",
+   "confidence intervals"
+  ],
+  [
+   "random variables",
+   "variance"
+  ],
+  [
+   "random variables",
+   "covariance"
+  ],
+  [
+   "standard deviation",
+   "confidence intervals"
+  ],
+  [
+   "laplacetransform",
+   "överföringsfunktion"
+  ],
+  [
+   "differentialekvation",
+   "laplacetransform"
+  ],
+  [
+   "differentialekvation",
+   "överföringsfunktion"
+  ],
+  [
+   "överföringsfunktion",
+   "pol"
+  ],
+  [
+   "överföringsfunktion",
+   "nollställe"
+  ],
+  [
+   "pol",
+   "stabilitet"
+  ],
+  [
+   "pol",
+   "asymptotiskt stabilt"
+  ],
+  [
+   "pol",
+   "marginellt stabilt"
+  ],
+  [
+   "stabilitet",
+   "asymptotiskt stabilt"
+  ],
+  [
+   "stabilitet",
+   "marginellt stabilt"
+  ],
+  [
+   "karakteristiska ekvation",
+   "pol"
+  ],
+  [
+   "överföringsfunktion",
+   "stegsvar"
+  ],
+  [
+   "pol",
+   "stegsvar"
+  ],
+  [
+   "stegsvar",
+   "översläng"
+  ],
+  [
+   "stegsvar",
+   "tidskonstanter"
+  ],
+  [
+   "dämpning",
+   "översläng"
+  ],
+  [
+   "pol",
+   "dämpning"
+  ],
+  [
+   "återkoppling",
+   "sluten reglering"
+  ],
+  [
+   "återkoppling",
+   "kretsförstärkning"
+  ],
+  [
+   "reglerfel",
+   "stationärt fel"
+  ],
+  [
+   "börvärde",
+   "reglerfel"
+  ],
+  [
+   "återkoppling",
+   "reglerfel"
+  ],
+  [
+   "slutvärdesteoremet",
+   "stationärt fel"
+  ],
+  [
+   "laplacetransform",
+   "slutvärdesteoremet"
+  ],
+  [
+   "pid regulator",
+   "integratoruppvridning"
+  ],
+  [
+   "pid regulator",
+   "ziegler nichols slutna metod"
+  ],
+  [
+   "stabilitet",
+   "routh hurwitz"
+  ],
+  [
+   "karakteristiska ekvation",
+   "routh hurwitz"
+  ],
+  [
+   "tillståndsmodeller",
+   "egenvärdena"
+  ],
+  [
+   "tillståndsmodeller",
+   "tillståndsåterkoppling"
+  ],
+  [
+   "tillståndsmodeller",
+   "observatör"
+  ],
+  [
+   "pol",
+   "polplacering"
+  ],
+  [
+   "tillståndsåterkoppling",
+   "polplacering"
+  ],
+  [
+   "överföringsfunktion",
+   "statiska förstärkningen"
+  ],
+  [
+   "slutvärdesteoremet",
+   "statiska förstärkningen"
+  ],
+  [
+   "stabilitet",
+   "polplacering"
+  ],
+  [
+   "pol",
+   "halvplan"
+  ],
+  [
+   "pol",
+   "tidskonstanter"
+  ],
+  [
+   "överföringsfunktion",
+   "slutvärdesteoremet"
+  ],
+  [
+   "stabilitet",
+   "marginell stabilitet"
+  ],
+  [
+   "pol",
+   "marginell stabilitet"
+  ],
+  [
+   "pol",
+   "observatör"
+  ],
+  [
+   "polplacering",
+   "observatör"
+  ],
+  [
+   "dämpning",
+   "relativ dämpning"
+  ],
+  [
+   "pol",
+   "relativ dämpning"
+  ],
+  [
+   "laplacetransform",
+   "faltning"
+  ],
+  [
+   "styrsignal",
+   "reglerfel"
+  ],
+  [
+   "återkoppling",
+   "störning"
+  ],
+  [
+   "linjärisering",
+   "tillståndsmodeller"
+  ],
+  [
+   "pol",
+   "svängning"
+  ],
+  [
+   "pid regulator",
+   "integrator windup"
+  ],
+  [
+   "variance",
+   "correlation"
+  ],
+  [
+   "variance",
+   "covariance matrix"
+  ],
+  [
+   "pol",
+   "tillståndsåterkoppling"
+  ],
+  [
+   "styrsignal",
+   "integratoruppvridning"
+  ],
+  [
+   "komplexa poler",
+   "svängning"
+  ],
+  [
+   "överföringsfunktion",
+   "stabilitet"
+  ],
+  [
+   "distribution",
+   "gaussian"
+  ],
+  [
+   "standard deviation",
+   "test statistic"
+  ],
+  [
+   "neuron",
+   "pre activation"
+  ],
+  [
+   "backpropagation",
+   "error signal"
+  ],
+  [
+   "gaussian",
+   "central limit theorem"
+  ],
+  [
+   "variance",
+   "standard error"
+  ],
+  [
+   "sample space",
+   "axioms"
+  ],
+  [
+   "komplexa poler",
+   "oscillation"
+  ],
+  [
+   "estimate",
+   "maximum likelihood estimator"
+  ],
+  [
+   "estimate",
+   "unbiased"
+  ],
+  [
+   "gradient",
+   "backward pass"
+  ]
+ ],
+ "ambiguous": [
+  [
+   "eigenvalue",
+   "pol"
+  ],
+  [
+   "pol",
+   "eigenvalue"
+  ],
+  [
+   "cross entropy",
+   "logistic regression"
+  ],
+  [
+   "logistic regression",
+   "cross entropy"
+  ],
+  [
+   "likelihood",
+   "maximum likelihood"
+  ],
+  [
+   "bias",
+   "weight"
+  ],
+  [
+   "weight",
+   "bias"
+  ],
+  [
+   "bias",
+   "pre activation"
+  ],
+  [
+   "bias",
+   "sample variance"
+  ],
+  [
+   "bias",
+   "cross validation"
+  ],
+  [
+   "bias",
+   "unbiased"
+  ],
+  [
+   "gradient descent",
+   "overfitting"
+  ],
+  [
+   "overfitting",
+   "validation"
+  ],
+  [
+   "regression",
+   "residual"
+  ],
+  [
+   "sum",
+   "softmax"
+  ],
+  [
+   "distribution",
+   "density function"
+  ],
+  [
+   "distribution",
+   "mass function"
+  ],
+  [
+   "random variables",
+   "exponential"
+  ],
+  [
+   "variance",
+   "exponential"
+  ],
+  [
+   "random variables",
+   "confidence intervals"
+  ],
+  [
+   "svängning",
+   "marginellt stabilt"
+  ],
+  [
+   "reglering",
+   "stationärt fel"
+  ],
+  [
+   "reglering",
+   "steady state error"
+  ],
+  [
+   "öppen styrning",
+   "block diagram"
+  ],
+  [
+   "sluten reglering",
+   "block diagram"
+  ],
+  [
+   "öppen styrning",
+   "blockschema"
+  ],
+  [
+   "sluten reglering",
+   "blockschema"
+  ],
+  [
+   "återkoppling",
+   "brus"
+  ],
+  [
+   "neuron",
+   "activation function"
+  ],
+  [
+   "neuron",
+   "hidden layer"
+  ],
+  [
+   "maximum likelihood",
+   "gaussian noise"
+  ],
+  [
+   "relu",
+   "dz"
+  ],
+  [
+   "bayes' theorem",
+   "normal distribution"
+  ],
+  [
+   "sample mean",
+   "variance"
+  ],
+  [
+   "estimation",
+   "maximum likelihood estimation"
+  ],
+  [
+   "pol",
+   "översläng"
+  ],
+  [
+   "stegsvar",
+   "slutvärdesteoremet"
+  ],
+  [
+   "störning",
+   "sluten reglering"
+  ],
+  [
+   "störning",
+   "återkoppling"
+  ],
+  [
+   "karakteristiska ekvation",
+   "egenvärdena"
+  ],
+  [
+   "confidence intervals",
+   "inference"
+  ],
+  [
+   "sigmoid",
+   "activation"
+  ],
+  [
+   "neuron",
+   "relu"
+  ],
+  [
+   "variance",
+   "mean squared error"
+  ],
+  [
+   "pol",
+   "overshoot"
+  ],
+  [
+   "variance",
+   "regularization"
+  ],
+  [
+   "gradient",
+   "early layer"
+  ],
+  [
+   "variance",
+   "consistency"
+  ],
+  [
+   "bias",
+   "consistency"
+  ]
+ ]
+}

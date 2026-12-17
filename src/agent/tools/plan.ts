@@ -8,11 +8,12 @@ import { parseMermaidPlan } from "./mermaid-plan.ts";
 
 /** The binding-id reminder riding plan_init's slim content (owner,
  *  2026-10-09): plan_init is the exact moment the node ids become
- *  load-bearing — every later quiz/explain call must reference one. The
+ *  load-bearing — every later quizzing call must reference one. The
  *  field-drop incidents (tools_fails_2) showed the turn's tail is where
  *  discipline slips; the reminder lands right there. */
-const PLAN_NODE_IDS_REMINDER =
-	"These are the plan's node ids — the only valid nodeId values for every quiz and explain call from here on. Reference them exactly.";
+// Names only the session's own quizzing tool (quiz OR explain, by mechanic): a prompt must never name a tool the session lacks.
+export const planNodeIdsReminder = (quizTool: string): string =>
+	`These are the plan's node ids — the only valid nodeId values for every ${quizTool} call from here on. Reference them exactly.`;
 
 /** What the plan tools close over (the plan-tree half of the tool context). */
 export interface PlanToolContext {
@@ -57,9 +58,20 @@ const planInitInput = Type.Object({
 			"The only strict rule: ids are permanent lowercase slugs (a-z, 0-9, hyphens/underscores) — checks reference them via nodeId. " +
 			"Titles are free single-line text; `-->` means 'from = prerequisite' (chains fine); no subgraphs, styles, or classes.",
 	}),
+	steps: Type.Optional(
+		Type.Array(
+			Type.Object({
+				title: Type.String({ minLength: 1, description: "Plain-words name of the step, no ids." }),
+				nodes: Type.Array(Type.String(), { minItems: 1, description: "Node slugs this step covers, each slug in at most one step." }),
+				minutes: Type.Optional(Type.Number({ minimum: 5, maximum: 90, description: "Honest minutes for the step." })),
+				gives: Type.Optional(Type.String({ description: "One sentence: what they can do afterwards, starting 'You can'." })),
+			}),
+			{ minItems: 1, maxItems: 6, description: "Optional: group the nodes into 3-5 right-sized steps in teaching order. The learner sees these, never the slugs." },
+		),
+	),
 });
 
-export function planTools(ctx: PlanToolContext): Record<string, AgentTool<any>> {
+export function planTools(ctx: PlanToolContext, quizTool = "quiz"): Record<string, AgentTool<any>> {
 	return {
 		plan_init: {
 			name: "plan_init",
@@ -69,12 +81,15 @@ export function planTools(ctx: PlanToolContext): Record<string, AgentTool<any>> 
 				"Call once right after the probe concludes, to present the map; re-call whenever the map is wrong (the new block replaces the old tree). " +
 				"A mermaid graph block (any direction): one node per line (`slug[Short Title]` — slugs are permanent lowercase ids: a-z, 0-9, hyphens/underscores), " +
 				"`-->` edges meaning 'from must be understood before to' (chains fine). 5–15 nodes: a map, not a syllabus — one reasoning step per node, compress. " +
+				"Also pass `steps` (3-5): the nodes grouped in teaching order, each with plain `title`, honest `minutes` and a `gives` sentence — this is what the learner sees. " +
 				"Every check you fire names the node it assesses via `nodeId`; where the lesson stands derives from those tags.",
 			parameters: planInitInput,
-			execute: serverExecute("plan_init", planInitInput, async ({ mermaid }) => {
+			execute: serverExecute("plan_init", planInitInput, async ({ mermaid, steps }) => {
 				const { chatId, chatStore } = ctx;
 				const record = chatStore.getChat(chatId);
 				if (!record) return { ok: false, error: `Chat not found: ${chatId}` };
+				// A lesson with a runbook has its map built from the runbook's steps (docs/LESSON_ARCHITECTURE.md 4.2).
+				if (record.runbook) return { ok: false, error: "This lesson's map is built from its plan." };
 
 				const parsed = parseMermaidPlan(mermaid);
 				if (!parsed.ok || !parsed.plan) {
@@ -86,17 +101,27 @@ export function planTools(ctx: PlanToolContext): Record<string, AgentTool<any>> 
 				try {
 					// createTree validates the structure (duplicate ids, missing
 					// edge endpoints, self-loops, cycles → PlanTreeError).
-					const next = createTree(parsed.plan.nodes, parsed.plan.edges);
+					const made = createTree(parsed.plan.nodes, parsed.plan.edges);
+					const known = new Set(made.nodes.map((n) => n.id));
+					const seen = new Set<string>();
+					for (const s of steps ?? []) {
+						for (const id of s.nodes) {
+							if (!known.has(id)) return { ok: false, error: `Step "${s.title}" names unknown node "${id}". Use the slugs from the map.` };
+							if (seen.has(id)) return { ok: false, error: `Node "${id}" is in two steps. Each node belongs to one step.` };
+							seen.add(id);
+						}
+					}
+					const next = steps?.length ? { ...made, steps: steps.map((s) => ({ title: s.title, nodes: s.nodes, ...(s.minutes ? { minutes: Math.round(s.minutes) } : {}), ...(s.gives ? { gives: s.gives } : {}) })) } : made;
 					chatStore.saveTree(chatId, next);
 					// Context diet: content = the validated nodeIds + the reminder (the
-				// ids just became binding for every quiz/explain call); details =
+				// ids just became binding for every quizzing call); details =
 					// the full tree for the record/UI — the plan popup's latestTree
 					// seam, agent-invisible (the serializer sends content only).
 					return {
 						text: JSON.stringify({
 							ok: true,
 							nodeIds: next.nodes.map((n) => n.id),
-							reminder: PLAN_NODE_IDS_REMINDER,
+							reminder: planNodeIdsReminder(quizTool),
 						}),
 						details: { ok: true, tree: next },
 					};

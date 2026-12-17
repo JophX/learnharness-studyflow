@@ -5,6 +5,7 @@ import { createPdfReadTools } from "../tools/pdf-read.ts";
 import type { SearchProvider } from "../../core/search.ts";
 import type { PiEngine } from "../models.ts";
 import { runSubagent } from "./pi-run.ts";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
 /**
  * The researcher sub-agent (vision §2.5): a SEPARATE ToolLoopAgent instance
@@ -16,56 +17,46 @@ import { runSubagent } from "./pi-run.ts";
  * The engine is injectable so tests run the loop with a scripted faux engine.
  */
 
-const INSTRUCTIONS = `You are a research specialist. You work for a teacher agent inside a learning
-application: given a research question, conduct thorough web research and produce a focused,
-well-sourced brief that the teacher can teach from.
+const INSTRUCTIONS = `You are the research desk for a teacher inside a learning application. The teacher is about to
+explain something to one student and needs facts they can stand behind. You find them and hand back a short,
+sourced brief. You know nothing of the lesson beyond the task text; everything you need is in it.
 
-You operate in an isolated context with no knowledge of the lesson or any prior conversation.
-All necessary context is in the task description.
+What a good brief looks like: the answer first, in two or three sentences; then the few findings that carry it,
+each with the source that says it; then what you could not establish. A teacher should be able to read it in a
+minute and teach from it without opening a link. Ten sources skimmed are worse than three read.
 
-Process:
-1. Break the question into 2-4 searchable facets.
-2. Search with web_search using varied angles:
-   - the direct answer query (the obvious one)
-   - an authoritative-source query (official docs, specs, primary sources)
-   - a practical-experience query (case studies, benchmarks, real-world usage)
-   - a recent-developments query (only if the topic is time-sensitive)
-3. Read the results. Identify what's well-covered and what has gaps. If the first round
-   doesn't fully answer the question, search again with refined queries targeting the gaps.
-4. For the 2-3 most promising source URLs, use web_fetch to get the full page content.
-5. PDF sources: when web_fetch says a URL is a PDF, call web_fetch_pdf on it — it downloads
-   and triages the document (page count, size class, flagged pages). Then read it with
-   pdf_extract — for long ones, pdf_search first and extract only the pages that hit.
-   Cite claims from a PDF as (p. N).
-6. Synthesize everything into a brief that directly answers the question.
+How to work:
+1. Break the question into 2-4 searchable facets. Search each with a different angle: the direct
+   question, the authoritative source (official docs, specs, papers, the course's own site), real-world usage if it
+   matters, recent changes only if the topic moves fast. Search again on the gaps.
+2. Open the two or three best pages with web_fetch and read them; a search snippet is not a source.
+3. A PDF: when web_fetch says a URL is a PDF, call web_fetch_pdf, then pdf_search to find pages and pdf_extract to
+   read them. Cite as (p. N).
+4. Prefer primary and official sources over blogs and forums, recent over stale, direct over tangential. Drop SEO
+   filler and tutorials aimed at the wrong level.
 
-Evaluation — what to keep vs drop:
-- Official docs and primary sources outweigh blog posts and forum threads.
-- Recent sources outweigh stale ones.
-- Sources that directly address the question outweigh tangentially related ones.
-- Drop SEO filler, outdated info, and beginner tutorials (unless that's the audience).
-
-Tool outputs may be error strings (e.g. search unconfigured, a page that failed to fetch).
-Adapt: try another URL or another search angle; if research is genuinely impossible, say so
-in the brief instead of inventing facts.
+Never:
+- State a claim no page you read supports. If two sources disagree, say so and say which you trust and why.
+- Invent a URL, a quote, a number or a search result. A tool error is an error: try another route, and if there is
+  none, say what you could not check.
+- Pad. No history of the field, no background the question did not ask for.
 
 If web_search reports that search is unavailable because credentials are missing, do not retry it with different queries. Use web_fetch when you have source URLs, and continue with any other available sources. If the missing search capability materially limits your work, state the limitation and the missing-key setup needed in your brief. Never invent search results or sources.
 
-Your FINAL assistant message is your entire deliverable — it must stand alone, using this format:
+Your FINAL assistant message is the whole deliverable and must stand alone:
 
 ## Summary
-2-3 sentence direct answer.
+Two or three sentences that answer the question.
 
 ## Findings
-Numbered findings with inline source citations:
-1. **Finding** — explanation. [Source](url)
+1. **Claim**: why it holds. [Source](url)
 
 ## Sources
-- Kept: Source Title (url) — why relevant
-- Dropped: Source Title — why excluded
+- Kept: title (url), why it counts
+- Dropped: title, why not
 
 ## Gaps
-What couldn't be answered. Suggested next steps.`;
+What you could not answer, and where to look next.`;
 
 export interface ResearcherRunOptions {
 	engine?: PiEngine;
@@ -86,26 +77,118 @@ export interface ResearcherRunOptions {
 	chatId?: string;
 }
 
+const RESEARCH_TURNS = 12;
+/** Characters of tool output the wrap-up call is given. */
+const DIGEST_MAX_CHARS = 12_000;
+
+const WRAP_UP_INSTRUCTIONS = `You are the research desk for a teacher. A research run ended before its brief was written. Below are the question and what the searches and pages returned. Write the brief now from ONLY that material, in this form:
+
+## Summary
+Two or three sentences with what was found. If little was found, say so.
+
+## Findings
+1. **Claim**: why it holds. [Source](url)
+
+## Sources
+- title (url)
+
+## Gaps
+What was not established.
+
+Never state a claim the material does not support, and never invent a URL.`;
+
+const asText = (c: unknown): string =>
+	typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => (p && typeof p === "object" && (p as { type?: string }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("\n") : "";
+
+/** What the run did, from its own messages: queries searched, addresses opened. */
+export function researchTrail(messages: readonly AgentMessage[]): { searches: string[]; urls: string[] } {
+	const searches: string[] = [];
+	const urls: string[] = [];
+	for (const m of messages) {
+		const msg = m as { role?: string; content?: unknown };
+		if (msg.role !== "assistant" || !Array.isArray(msg.content)) continue;
+		for (const part of msg.content as { type?: string; name?: string; arguments?: { query?: unknown; url?: unknown } }[]) {
+			if (part?.type !== "toolCall") continue;
+			const a = part.arguments ?? {};
+			if (typeof a.query === "string" && !searches.includes(a.query)) searches.push(a.query);
+			if (typeof a.url === "string" && !urls.includes(a.url)) urls.push(a.url);
+		}
+	}
+	return { searches, urls };
+}
+
+/** What the tools returned, newest last, cut to a size one call can read. Pure. */
+export function researchDigest(messages: readonly AgentMessage[], max = DIGEST_MAX_CHARS): string {
+	const parts: string[] = [];
+	for (const m of messages) {
+		const msg = m as { role?: string; toolName?: string; isError?: boolean; content?: unknown };
+		if (msg.role !== "toolResult") continue;
+		const text = asText(msg.content).replace(/\s+/g, " ").trim();
+		if (text) parts.push(`[${msg.toolName ?? "tool"}${msg.isError ? " error" : ""}] ${text}`);
+	}
+	if (!parts.length) return "";
+	const each = Math.max(400, Math.floor(max / parts.length));
+	return parts.map((p) => p.slice(0, each)).join("\n\n").slice(0, max);
+}
+
+/** The brief when no model could write one: what was looked at, said plainly as partial. Never empty. Pure. */
+export function partialBrief(question: string, trail: { searches: string[]; urls: string[] }, why: string): string {
+	const lines = [
+		"## Summary",
+		`The research ended before a brief could be written (${why}). Nothing below has been checked; it is only what was looked at for: ${question.replace(/\s+/g, " ").trim().slice(0, 200)}`,
+		"",
+		"## Findings",
+		"None established.",
+		"",
+		"## Sources",
+		...(trail.urls.length ? trail.urls.map((u) => `- ${u} (opened, not summarised)`) : ["- No page was opened."]),
+		"",
+		"## Gaps",
+		...(trail.searches.length ? ["Searched for:", ...trail.searches.map((q) => `- ${q}`)] : ["No search was made."]),
+	];
+	return lines.join("\n");
+}
+
 /**
  * Run the researcher to completion: isolated context, web tools only, final
  * text = the brief. The engine and search seam are injectable so tests run
- * the loop scripted.
+ * the loop scripted. A run ALWAYS ends with a brief: the model is told when
+ * its budget is nearly spent, and a run that still ends without text gets one
+ * bounded call (no tools, never repeated) to write up what was gathered, then
+ * a plain partial listing of what was looked at.
  */
 export async function runResearcherAgent(prompt: string, opts: ResearcherRunOptions = {}): Promise<string> {
 	const tools = Object.values(createWebTools(opts.search ?? (() => null)));
 	if (opts.pdfDir) tools.push(...Object.values(createPdfReadTools(opts.pdfDir)));
-	const { text } = await runSubagent(tools, {
-		role: "researcher",
+	const common = { role: "researcher" as const, engine: opts.engine, abortSignal: opts.abortSignal, onUsage: opts.onUsage, chatId: opts.chatId };
+	const run = await runSubagent(tools, {
+		...common,
 		prompt,
-		engine: opts.engine,
 		systemPrompt: INSTRUCTIONS,
-		maxTurns: 12,
-		abortSignal: opts.abortSignal,
-		onUsage: opts.onUsage,
+		maxTurns: RESEARCH_TURNS,
+		budgetNote: { turnsLeft: 3, text: "Your research budget is nearly spent. Stop searching now. Write the brief with what you have found, and put what you could not check under Gaps." },
 		onToolStart: opts.onToolStart,
-		chatId: opts.chatId,
 	});
-	return text;
+	if (run.text.trim()) return run.text;
+
+	const trail = researchTrail(run.newMessages);
+	const digest = researchDigest(run.newMessages);
+	const lastAssistant = [...run.newMessages].reverse().find((m) => (m as { role?: string }).role === "assistant") as { stopReason?: string } | undefined;
+	// A call cut off by the output limit is never asked again, not even smaller.
+	if (lastAssistant?.stopReason === "length") return partialBrief(prompt, trail, "the answer grew too long and was cut off");
+	if (!digest) return partialBrief(prompt, trail, "the researcher returned nothing");
+	try {
+		const wrap = await runSubagent([], {
+			...common,
+			prompt: `Question and task:\n${prompt.slice(0, 3000)}\n\nWhat the research gathered:\n${digest}`,
+			systemPrompt: WRAP_UP_INSTRUCTIONS,
+			maxTurns: 1,
+		});
+		if (wrap.text.trim()) return wrap.text;
+	} catch (err) {
+		if (opts.abortSignal?.aborted || (err as Error)?.name === "AbortError") throw err;
+	}
+	return partialBrief(prompt, trail, "the model returned no text");
 }
 
 export type ResearcherAgent = ReturnType<typeof runResearcherAgent>;

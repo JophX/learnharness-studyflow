@@ -1,11 +1,13 @@
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { SettingsRoute } from "@/components/settings/settings-route";
+
+export const metadata = { title: "Settings · Learning Harness" };
 
 /**
- * The settings surface graduated into a centered dialog over the app
- * (settings-app wave, 2026-09-20 — owner decision: modal-only, no page).
- * The URL stays routed but redirects: nothing should land on a dead
- * page; the dialog opens via the sidebar row or mod+,.
+ * Settings is a centered dialog over the app (settings-app wave). This route
+ * opens that dialog and moves to Today, so a typed or bookmarked /settings
+ * shows Settings instead of landing in a new chat.
  */
 export default function SettingsPage() {
-	redirect("/chat/new");
+	return <Suspense fallback={null}><SettingsRoute /></Suspense>;
 }

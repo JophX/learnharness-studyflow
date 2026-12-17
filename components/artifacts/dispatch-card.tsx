@@ -20,10 +20,17 @@ import { BrailleSpinner } from "@/components/braille-spinner";
  *                 box must not duplicate it.
  */
 const KIND_LABEL: Record<JobKind, string> = {
-	research: "Research agent",
-	demo: "Demo agent",
-	visual: "Figure agent",
-	pdf: "PDF reader",
+	research: "Looking it up",
+	demo: "Building a demo",
+	visual: "Drawing a figure",
+	pdf: "Reading the PDF",
+};
+/** The settled line in plain words: what was done, or what could not be. */
+const KIND_DONE: Record<JobKind, [string, string]> = {
+	research: ["Looked it up", "Could not look it up"],
+	demo: ["Built a demo", "Could not build the demo"],
+	visual: ["Drew a figure", "Could not draw the figure"],
+	pdf: ["Read the PDF", "Could not read the PDF"],
 };
 
 export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: JobKind }) {
@@ -53,8 +60,7 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 			data-testid="dispatch-settled"
 		>
 			{failed ? <XIcon className="size-3.5 text-red-500" /> : <CheckIcon className="size-3.5" />}
-			<span className="font-medium uppercase tracking-wide">{label}</span>
-			<span>{failed ? "failed" : "finished"}</span>
+			<span>{KIND_DONE[kind][failed ? 1 : 0]}</span>
 		</div>
 	);
 }
@@ -68,8 +74,7 @@ function DispatchRefusedCard({ label, line, button }: { label: string; line: str
 			data-testid="dispatch-refused"
 		>
 			<SettingsIcon className="size-3.5" />
-			<span className="font-medium uppercase tracking-wide">{label}</span>
-			<span>{line}</span>
+			<span>{label}: {line}</span>
 			{ctx && (
 				<button
 					type="button"
@@ -94,7 +99,7 @@ function DispatchActivityCard({ job, label }: { job: JobRecord | null; label: st
 			className="rounded-xl border bg-card p-4 text-card-foreground"
 			data-testid="dispatch-card"
 		>
-			<div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
 				{/* The working-state grammar (owner, streaming round 2026-10-01):
 				    the Braille spinner replaces the pulsing dot — one indicator
 				    everywhere. This is the ONLY dispatch-card change; the card's

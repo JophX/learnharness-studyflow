@@ -1,13 +1,22 @@
+import { mindTools } from "./tools/mind.ts";
+import { startStudyingTools, type StartStudying } from "./tools/start-studying.ts";
+import { companionReadTools, type CompanionReads } from "./tools/companion.ts";
+import { memoryTools } from "./tools/memory.ts";
+import { studyflowTools, type StudyflowBridge } from "./tools/studyflow.ts";
+import { coursePlanTools } from "./tools/course-plan.ts";
+import { evidenceTools } from "./tools/evidence.ts";
+import { lessonReportTools } from "./tools/lesson-report.ts";
+import { labTools } from "./tools/labs.ts";
 import { Type } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidInputResult, questionResult, serverExecute } from "./tool-execute.ts";
 import {
 	askInputSchema,
 	askOptionProblems,
-	explainInputBase,
 	explainInputObject,
 	explainInputProblems,
 	parseOptionsIfString,
+	probeExplainInputSchema,
 	probeQuizInputSchema,
 	quizInputObject,
 	quizInputProblems,
@@ -17,7 +26,12 @@ import type { JobRecord } from "../core/contracts.ts";
 import type { JobStore } from "../core/ports.ts";
 import { jobTools, type DemoInput, type PdfInput, type ResearchInput, type VisualInput } from "./tools/jobs.ts";
 import { planTools, type PlanToolContext } from "./tools/plan.ts";
-import { probeDoneTool, type ProbeDoneContext } from "./tools/probe.ts";
+import { runbookTools } from "./tools/runbook.ts";
+import { labOpenTools } from "./tools/lab-open.ts";
+import { taskCardTools } from "./tools/task-card.ts";
+import { probeDoneTool, probeNextTool, withCheckAskGuard, withStrandGuard, type ProbeDoneContext } from "./tools/probe.ts";
+import { moveTools, type MoveWiring } from "./tools/moves.ts";
+import { courseMapTools } from "./tools/course-map.ts";
 import { proberGraphTools } from "./tools/graph.ts";
 import { readTool } from "./tools/read.ts";
 import { lsTool } from "./tools/ls.ts";
@@ -83,7 +97,7 @@ export const askUserQuestionTool: AgentTool<typeof askInputSchema> = {
 	description:
 		"Ask the learner a single question and pause until they answer. NOT graded — there is no correct answer. " +
 		"Use when requirements are ambiguous, preferences are needed, a decision would materially affect the lesson, " +
-		"or you need an open-ended response. ONE question per turn: call a single ask_user_question, then end your " +
+		"or you need an open-ended response. Set multiSelect: true when several options can apply at once. ONE question per turn: call a single ask_user_question, then end your " +
 		"turn — his answer determines the next.",
 	parameters: askInputSchema,
 	prepareArguments: prepareQuestionArguments,
@@ -247,11 +261,11 @@ export function teachExplainToolFor(
  *  probe call shape into teaching. Old probe-phase records keep the
  *  `explain` name and parse identically (the display seam accepts
  *  both). */
-export const probeExplainTool: AgentTool<typeof explainInputBase> = {
+export const probeExplainTool: AgentTool<typeof probeExplainInputSchema> = {
 	name: "recall",
 	label: "recall",
 	description: explainDescription("recall", false),
-	parameters: explainInputBase,
+	parameters: probeExplainInputSchema,
 	prepareArguments: prepareQuestionArguments,
 	executionMode: "sequential",
 	execute: async (_toolCallId, input) => {
@@ -277,6 +291,13 @@ export interface ProberToolContext extends ProbeDoneContext {
 	 *  master switch AND the agent.graphTools toggle (settings-resolution).
 	 *  Absent = the gate is closed, no map tools (tests drive this seam). */
 	graphStore?: GraphStore;
+	/** A course entry probe (C08): the folder whose skill map and exam bank probe_next works on. Absent = no probe_next. */
+	probeFolder?: string;
+	/** An exam date the learner names in the probe goes into StudyFlow; absent when StudyFlow is not connected. */
+	examDate?: (slug: string, date: string) => Promise<unknown>;
+	/** The course map (tools/course-map.ts); create_course rides mindTools' workspace tool. */
+	courseMap?: import("./tools/course-map.ts").CourseMapContext;
+	createCourse?: import("./tools/workspace.ts").CreateCourse;
 }
 
 /** The prober's tool set: probe quiz (no nodeId) + ask + the learner-fs
@@ -310,8 +331,10 @@ export function createProberTools(
 	// AgentTool record BEFORE the filter (a conditional spread of two
 	// differently-typed literals makes the whole object's type a union —
 	// unusable as Record<string, AgentTool<any>> downstream).
-	const quizzing: Record<string, AgentTool<any>> =
-		mechanics === "free" ? { recall: probeExplainTool } : { probe: probeQuizTool };
+	// A course check keeps every question on the strand probe_next chose (withStrandGuard): an off-strand question is refused once.
+	const armed: AgentTool<any> = mechanics === "free" ? probeExplainTool : probeQuizTool;
+	const guarded = ctx.probeFolder ? withStrandGuard(armed, { folder: ctx.probeFolder, messages: () => ctx.chatStore.getChat(ctx.chatId)?.messages ?? [], sessions: () => ctx.chatStore.listChats() }) : armed;
+	const quizzing: Record<string, AgentTool<any>> = { [armed.name]: guarded };
 	// healToolRecord (owner, 2026-10-09 — the whitehead generalization):
 	// the standard argument heal over the WHOLE registry — every tool,
 	// not just the one the latest wobble incident landed on.
@@ -319,7 +342,8 @@ export function createProberTools(
 		...filterEnabledTools(
 			{
 				...quizzing,
-				ask_user_question: askUserQuestionTool,
+				// A course check asks facts once; after that it never asks the learner whether to go on (withCheckAskGuard).
+				ask_user_question: ctx.probeFolder ? withCheckAskGuard(askUserQuestionTool, { folder: ctx.probeFolder, messages: () => ctx.chatStore.getChat(ctx.chatId)?.messages ?? [] }) : askUserQuestionTool,
 				// The learner-filesystem set is always-on (user-decided 2026-09,
 				// sources v1): the prober inspects and LOCATES learner-referenced
 				// files while assessing the edge. Read-only by construction.
@@ -335,6 +359,9 @@ export function createProberTools(
 				// remains available without a search-provider key.
 				...(jobs.research ? { research: jobs.research } : {}),
 				pdf: jobs.pdf!,
+				...mindTools(ctx),
+				...memoryTools(),
+				...(ctx.courseMap ? courseMapTools(ctx.courseMap) : {}),
 				// The map reader (wave 7): present only when the settings gate
 				// opened.
 				...(ctx.graphStore
@@ -345,6 +372,7 @@ export function createProberTools(
 				withoutMechanics(enabled),
 			),
 			...done,
+			...(ctx.probeFolder ? probeNextTool({ folder: ctx.probeFolder, ladder: (slug) => import("../server/learner-model.ts").then((m) => m.modelLadderFor(slug, ctx.chatStore.listChats())), keepRelated: (slug, items, related) => import("../server/learner-model.ts").then((m) => m.keepRelated(slug, items, related, ctx.chatStore.listChats())), sessions: () => ctx.chatStore.listChats(), messages: () => ctx.chatStore.getChat(ctx.chatId)?.messages ?? [], ...(ctx.examDate ? { examDate: ctx.examDate } : {}) }) : {}),
 		});
 }
 
@@ -392,6 +420,8 @@ export function teachQuizToolFor(ctx: Pick<PlanToolContext, "chatId" | "chatStor
 }
 
 export interface TeacherToolContext extends PlanToolContext {
+	/** The move tools every learner-facing chat has (tools/moves.ts): course_map, the scoped probe_next. */
+	moves?: MoveWiring;
 	/** Job-tool wiring (sub-agent dispatch): the job store + the runner's
 	 *  spawn seam. The composition root injects both. */
 	jobStore: JobStore;
@@ -401,6 +431,26 @@ export interface TeacherToolContext extends PlanToolContext {
 	spawn: (job: JobRecord, input: ResearchInput | DemoInput | VisualInput | PdfInput) => void;
 	/** Retained search-status seam; research dispatch is available keylessly. */
 	searchAvailable?: () => boolean;
+	/** D04: the chat is about a graded anchor; the tutor writes no code for it (lab_write is not offered). */
+	graded?: boolean;
+	/** The companion's read-only plan/review/reading tools, so the one chat can still answer them mid-lesson. */
+	reads?: CompanionReads;
+	/** The general StudyFlow bridge; absent when StudyFlow is not connected. */
+	studyflow?: StudyflowBridge;
+	/** Renames a linked course through StudyFlow. */
+	renameCourse?: (code: string, name: string) => Promise<string>;
+	/** Makes a course of the learner's own on a topic (create_course); absent in tests. */
+	createCourse?: import("./tools/workspace.ts").CreateCourse;
+	/** An exam date the learner names goes into StudyFlow; absent when StudyFlow is not connected. */
+	examDate?: (slug: string, date: string) => Promise<unknown>;
+	/** A lesson marked done reaches StudyFlow (the module's passport step, the block); absent when StudyFlow is not connected. */
+	lessonDone?: (slug: string, lessonId: string) => string[];
+	/** Moving the one chat to different work (the teacher's start_studying); absent = the tool is not offered. */
+	start?: StartStudying;
+	/** A lesson report was filed for this folder and lesson: the next lesson's plan is prepared (server/lesson-plan/triggers.ts). Absent in tests. */
+	lessonEnded?: (folder: string, lesson: string) => void;
+	/** The learner's knowledge graph, read-only (list_sessions / list_propositions): present only when the graph gate is open and the graph holds something. */
+	graphStore?: GraphStore;
 }
 
 /**
@@ -415,8 +465,9 @@ export interface TeacherToolContext extends PlanToolContext {
  * Absent/undefined = enabled — tests and old records see today's set.
  */
 /** The quizzing mechanics (owner 2026-09-27): `tools.explain === true` in
- *  the resolved settings ⇒ free-recall checks (explain armed, quiz dropped)
- *  — anything else ⇒ multiple choice, exactly today's set. Mechanics-
+ *  the resolved settings ⇒ free recall (the prober arms recall only; the
+ *  teacher leads with explain and keeps quiz for variety, 10 Nov) —
+ *  anything else ⇒ multiple choice first. Mechanics-
  *  managed, NOT individually toggleable: quiz/explain never pass through
  *  filterEnabledTools (the 2026-09-19 wedge ruling stands — a quiz-less
  *  prober collapses its assessment flow). */
@@ -436,14 +487,55 @@ export function createTeacherTools(
 	ctx: TeacherToolContext,
 	enabled?: EnabledTools,
 ): Record<string, AgentTool<any>> {
-	// Quizzing mechanics (owner 2026-09-27): free-recall swaps the teach
-	// quiz for the teach explain — one quizzing tool at a time, whichever
-	// the settings arm. ask stays always-on.
+	// Quizzing mechanics: the teacher carries BOTH graded tools, the learner's
+	// chosen one first (their main way of answering; the {{quiz_tool}}
+	// placeholder names it first). Feedback: "vary it sometimes, like
+	// instead of just having all the time you have a question and I have to
+	// answer in text or dictation" — so a free-recall learner still gets a
+	// choice with a picture now and then, and a choice learner an explanation.
+	// The prober keeps exactly one (its assessment flow depends on it). ask stays always-on.
 	const mechanics = quizMechanics(enabled);
 	// Same widening as the prober's (see above) — the conditional spread of
 	// two differently-typed literals collapses into an unusable union type.
 	const quizzing: Record<string, AgentTool<any>> =
-		mechanics === "free" ? { explain: teachExplainToolFor(ctx) } : { quiz: teachQuizToolFor(ctx) };
+		mechanics === "free"
+			? { explain: teachExplainToolFor(ctx), quiz: teachQuizToolFor(ctx) }
+			: { quiz: teachQuizToolFor(ctx), explain: teachExplainToolFor(ctx) };
+	// A lesson taught from a plan gets the lean list (10 Nov review 2, part 7): what the teacher does with the learner and nothing
+	// that records. Closing a step (runbook_patch) is the one write; the ledger, the map, StudyFlow and the report follow from it by
+	// code (server/step-close.ts). A session with no plan keeps the full list: it plans and records as it teaches.
+	const chat = ctx.chatStore.getChat(ctx.chatId);
+	if (chat?.runbook) {
+		const reads = ctx.reads ? companionReadTools(ctx.reads) : {};
+		const jobs = jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable });
+		// Demo, visual and pdf stay in a planned lesson: the user's standing complaint is lessons with nothing to press, run or watch (12 Nov audit, row 5). Graded work gets no demo (D04).
+		const { demo: demoJob, ...otherJobs } = jobs;
+		return healToolRecord(
+			filterEnabledTools(
+				{
+					...quizzing,
+					ask_user_question: askUserQuestionTool,
+					read: readTool, ls: lsTool, find: findTool, grep: grepTool,
+					show_image: createShowImageTool(ctx),
+					...runbookTools(ctx), ...labOpenTools(), ...taskCardTools(),
+					...memoryTools(),
+					...(reads.look_up ? { look_up: reads.look_up } : {}),
+					// The moves' tools, in a planned lesson too (12 Nov: "make it a course" failed here because create_course was missing).
+					...moveTools({ ...(ctx.moves ?? {}), ...(ctx.createCourse ? { createCourse: ctx.createCourse } : {}), renameSession: (title) => { ctx.chatStore.renameChat(ctx.chatId, title); ctx.chatStore.patchChat(ctx.chatId, { titleByUser: true }); } }),
+					...(ctx.studyflow ? studyflowTools(ctx.studyflow) : {}),
+					...(ctx.start ? startStudyingTools(ctx.start, true) : {}),
+					...(ctx.graded ? {} : labTools(ctx)),
+					...(jobs.research ? { research: jobs.research } : {}),
+					...(otherJobs.visual ? { visual: otherJobs.visual } : {}), ...(otherJobs.pdf ? { pdf: otherJobs.pdf } : {}),
+					...(!ctx.graded && demoJob ? { demo: demoJob } : {}),
+					...(ctx.graphStore ? proberGraphTools({ chatStore: ctx.chatStore, graphStore: ctx.graphStore }) : {}),
+					// A catch-up session's report carries what there was no time for; code cannot know it, so the teacher files that one.
+					...(chat.catchUp ? lessonReportTools(ctx) : {}),
+				},
+				withoutMechanics(enabled),
+			),
+		);
+	}
 	// healToolRecord — same standard as the prober's registry (above).
 	return healToolRecord(
 		filterEnabledTools(
@@ -461,8 +553,22 @@ export function createTeacherTools(
 			// The learner-image display twin of read (issue #363): teacher
 			// only, always on — it shows the learner their own file.
 			show_image: createShowImageTool(ctx),
-			...planTools(ctx),
-			...jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }),
+			...planTools(ctx, mechanics === "free" ? "explain or quiz" : "quiz or explain"),
+			...mindTools(ctx),
+			...memoryTools(),
+			...(ctx.reads ? companionReadTools(ctx.reads) : {}),
+			...(ctx.studyflow ? studyflowTools(ctx.studyflow) : {}),
+			...(ctx.start ? startStudyingTools(ctx.start, true) : {}),
+			module_expand: coursePlanTools(ctx).module_expand!,
+			...moveTools(ctx.moves ?? {}),
+			...evidenceTools(ctx),
+			...lessonReportTools(ctx),
+			...(ctx.graphStore ? proberGraphTools({ chatStore: ctx.chatStore, graphStore: ctx.graphStore }) : {}),
+			...(ctx.graded ? {} : labTools(ctx)),
+			// D04: a demo is built code too, so graded work gets neither it nor lab_write.
+			...(ctx.graded
+				? (({ demo: _demo, ...rest }) => rest)(jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }))
+				: jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable })),
 		},
 		withoutMechanics(enabled),
 		),

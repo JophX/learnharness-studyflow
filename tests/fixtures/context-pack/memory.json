@@ -1,0 +1,67 @@
+{
+	"note": "A learner's memory across the three fake-semester courses, hand-written 5 Nov. Concept names are the ones in semester-gold; its prerequisite pairs are the graph's text links. Everything here (states, written links, notes, due reviews) is what a few weeks of study would have left behind.",
+	"titles": { "machine-learning": "Machine Learning", "probability-and-statistics": "Probability and Statistics", "reglerteknik": "Reglerteknik" },
+	"stats": ["estimator", "standard error", "likelihood function", "bias", "maximum likelihood estimation", "sample variance", "sample mean", "log likelihood", "gaussian noise", "central limit theorem", "confidence intervals", "random variables", "standard deviation", "test statistic", "sample space", "random experiment", "total probability", "axioms", "correlation", "poisson distribution", "binomial distribution", "exponential distribution", "covariance", "normal distribution", "variance", "covariance matrix", "bayes' theorem", "maximum likelihood estimator", "unbiased", "mass function", "density function", "probability theory"],
+	"controlFrom": "återkoppling",
+	"folders": {
+		"stability": ["reglerteknik"],
+		"eigenvalue": ["probability-and-statistics", "reglerteknik"],
+		"maximum likelihood": ["machine-learning", "probability-and-statistics"],
+		"covariance matrix": ["machine-learning", "probability-and-statistics"],
+		"mean squared error": ["machine-learning", "probability-and-statistics"]
+	},
+	"extra": [
+		{ "name": "egenvärde", "folder": "reglerteknik" },
+		{ "name": "kalman gain", "folder": "reglerteknik" }
+	],
+	"states": {
+		"gradient descent": "learning", "learning rate": "solid", "chain rule": "shaky", "backpropagation": "learning", "overfitting": "solid",
+		"cross validation": "shaky", "stability": "shaky", "stabilitet": "shaky", "feedback": "learning", "pol": "learning", "eigenvalue": "solid",
+		"maximum likelihood": "solid", "maximum likelihood estimation": "solid", "mean squared error": "solid", "covariance matrix": "learning",
+		"principal component analysis": "learning", "poisson distribution": "solid", "variance": "shaky", "normal distribution": "solid",
+		"pid regulator": "learning", "integrator windup": "learning", "egenvärde": "learning", "minsta kvadratmetoden": "learning"
+	},
+	"written": [
+		{ "a": "learning rate", "b": "stability", "type": "related", "source": "teacher", "how": "Too large a learning rate makes gradient descent diverge, just as too much loop gain makes a feedback loop unstable: both are a step size pushed past a limit." },
+		{ "a": "eigenvalue", "b": "pol", "type": "same-as", "source": "teacher", "how": "The poles of a state-space system are the eigenvalues of its A matrix; the same computation answers both questions." },
+		{ "a": "egenvärde", "b": "eigenvalue", "type": "same-as", "source": "teacher", "how": "Swedish and English name for the same idea." },
+		{ "a": "stabilitet", "b": "stability", "type": "same-as", "source": "teacher", "how": "Swedish and English name for the same idea." },
+		{ "a": "maximum likelihood", "b": "maximum likelihood estimation", "type": "same-as", "source": "teacher", "how": "The method and the act of applying it to data." },
+		{ "a": "mean squared error", "b": "minsta kvadratmetoden", "type": "same-as", "source": "you", "how": "Least squares is minimising the sum of squared errors, the same quantity as MSE up to a factor." },
+		{ "a": "learning rate", "b": "kalman gain", "type": "related", "source": "you", "how": "Both weigh a new measurement against the current estimate; the Kalman gain adapts that weight, a fixed learning rate does not." },
+		{ "a": "gaussian noise", "b": "maximum likelihood", "type": "application", "source": "teacher", "how": "With Gaussian noise, maximum likelihood gives least squares." }
+	],
+	"weakText": [
+		{ "a": "backpropagation", "b": "feedback", "type": "related", "strength": 0.4, "how": "mentioned near each other" },
+		{ "a": "gradient descent", "b": "overfitting", "type": "related", "strength": 0.2, "how": "mentioned near each other" },
+		{ "a": "variance", "b": "stability", "type": "related", "strength": 0.2, "how": "mentioned near each other" }
+	],
+	"notes": [
+		{ "kind": "analogy", "said": "gradient descent is like walking down a valley in fog, the learning rate is how big my steps are", "means": "A sound picture of the update rule; it does not yet cover why steps that are too big overshoot.", "concepts": ["gradient descent", "learning rate"], "topic": "Machine Learning", "daysAgo": 6 },
+		{ "kind": "misconception", "said": "a bigger learning rate always trains faster so you just crank it up", "means": "Misses divergence and oscillation.", "concepts": ["learning rate"], "topic": "Machine Learning", "daysAgo": 20 },
+		{ "kind": "misconception", "said": "backprop is just running the network backwards with the same weights", "means": "Confuses the backward pass with an inverse.", "concepts": ["backpropagation"], "topic": "Machine Learning", "daysAgo": 25 },
+		{ "kind": "clicked", "said": "the chain rule is why backprop can reuse the gradient from the layer above", "means": "Repaired the backward-pass picture.", "concepts": ["chain rule", "backpropagation"], "topic": "Machine Learning", "held": "solid", "daysAgo": 18 },
+		{ "kind": "known", "said": "I already know derivatives of polynomials from calculus", "means": "Has single-variable differentiation.", "concepts": ["chain rule"], "topic": "Machine Learning", "daysAgo": 40 },
+		{ "kind": "framing", "said": "overfitting is the model memorising the exam instead of learning the subject", "means": "Correct, and in their own terms.", "concepts": ["overfitting"], "topic": "Machine Learning", "daysAgo": 12 },
+		{ "kind": "misconception", "said": "cross validation just means testing on the data you trained on, twice", "means": "Confuses folds with repetition.", "concepts": ["cross validation"], "topic": "Machine Learning", "daysAgo": 9 },
+		{ "kind": "analogy", "said": "maximum likelihood is picking the story that makes what I saw least surprising", "means": "Accurate and memorable.", "concepts": ["maximum likelihood", "likelihood function"], "topic": "Probability and Statistics", "daysAgo": 15 },
+		{ "kind": "known", "said": "I know the normal distribution from the physics lab, the bell curve of measurement errors", "means": "Has an applied picture of it.", "concepts": ["normal distribution", "gaussian noise"], "topic": "Probability and Statistics", "daysAgo": 30 },
+		{ "kind": "misconception", "said": "variance is the average distance from the mean", "means": "Confuses variance with mean absolute deviation.", "concepts": ["variance", "standard deviation"], "topic": "Probability and Statistics", "daysAgo": 5 },
+		{ "kind": "clicked", "said": "the covariance matrix as a tilted ellipse is what made PCA click", "means": "A geometric picture linking covariance to principal axes.", "concepts": ["covariance matrix", "principal component analysis"], "topic": "Probability and Statistics", "daysAgo": 3 },
+		{ "kind": "framing", "said": "Poisson counts how many buses arrive in an hour", "means": "Fine as a first picture of rare independent events.", "concepts": ["poisson distribution"], "topic": "Probability and Statistics", "daysAgo": 60 },
+		{ "kind": "known", "said": "I know what a random experiment and a sample space are from the first lecture", "means": "Has the vocabulary.", "concepts": ["sample space", "random experiment"], "topic": "Probability and Statistics", "daysAgo": 45 },
+		{ "kind": "analogy", "said": "poler är som egenvärden, de säger åt vilket håll systemet vill gå", "means": "Right link in their own words; incomplete without the sign of the real part.", "concepts": ["pol", "eigenvalue"], "topic": "Reglerteknik", "daysAgo": 8 },
+		{ "kind": "misconception", "said": "a system with negative feedback is always stable", "means": "Ignores delay and high gain.", "concepts": ["feedback", "stabilitet"], "topic": "Reglerteknik", "daysAgo": 4 },
+		{ "kind": "known", "said": "I built a thermostat with an Arduino last year", "means": "Has used on-off feedback in practice.", "concepts": ["feedback"], "topic": "Reglerteknik", "daysAgo": 70 },
+		{ "kind": "framing", "said": "the integrator keeps adding up the error until it is gone", "means": "Correct for steady-state error.", "concepts": ["pid regulator", "stationärt fel"], "topic": "Reglerteknik", "daysAgo": 2 },
+		{ "kind": "clicked", "said": "windup is the integrator carrying on while the actuator is already maxed out", "means": "Got the cause.", "concepts": ["integrator windup", "pid regulator"], "topic": "Reglerteknik", "daysAgo": 2 },
+		{ "kind": "link", "said": "the Kalman gain is like a learning rate that updates itself", "means": "Their own cross-course link; true for the weighting role, not for how it is computed.", "concepts": ["learning rate", "kalman gain"], "topic": "Reglerteknik", "daysAgo": 2 }
+	],
+	"reviews": {
+		"stability": { "dueDaysAgo": 3, "lapses": 1 },
+		"chain rule": { "dueDaysAgo": 1, "lapses": 0 },
+		"poisson distribution": { "dueDaysAgo": 20, "lapses": 0 },
+		"pol": { "dueDaysAgo": 0, "lapses": 0 },
+		"variance": { "dueDaysAgo": 2, "lapses": 2 }
+	}
+}

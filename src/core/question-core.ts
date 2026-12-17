@@ -26,6 +26,9 @@ export interface QuizOption {
 	label: string;
 	value: string;
 	description?: string;
+	/** P9: the option's own picture (svg or mermaid source) and its clickable area on the question figure. */
+	figure?: string;
+	region?: FigureRegion;
 }
 
 // ─── tool input schemas (the question contract) ─────────────────────────────
@@ -52,6 +55,53 @@ const askOptionProps = {
 	description: Type.Optional(
 		Type.String({ description: "Optional extra detail shown below the option" }),
 	),
+};
+
+// ─── check forms (P9, 10 Nov 2026) ───────────────────────────────────────────
+// ONE tool, several shapes. The teacher's `quiz` gains a `form` (pick | order)
+// and optional pictures: a question `figure`, an option `figure` (picture
+// cards), an option `region` (point on the figure). They compose freely and
+// ride the same answer record, grading and evidence path as a plain pick.
+
+export const QUIZ_FORMS = ["pick", "order"] as const;
+export type QuizForm = (typeof QUIZ_FORMS)[number];
+
+/** A clickable area of the question figure, in the figure's viewBox units: rect = top-left x,y + w,h; circle = centre x,y + r. */
+export interface FigureRegion {
+	shape: "rect" | "circle";
+	x: number;
+	y: number;
+	w?: number;
+	h?: number;
+	r?: number;
+}
+
+export const QUESTION_FIGURE_MAX = 40_000;
+export const OPTION_FIGURE_MAX = 8_000;
+export const ORDER_MIN_ITEMS = 3;
+export const ORDER_MAX_ITEMS = 7;
+
+const regionSchema = Type.Object(
+	{
+		shape: Type.Union([Type.Literal("rect"), Type.Literal("circle")]),
+		x: Type.Number(),
+		y: Type.Number(),
+		w: Type.Optional(Type.Number()),
+		h: Type.Optional(Type.Number()),
+		r: Type.Optional(Type.Number()),
+	},
+	{ description: "The option's clickable area on the question figure (viewBox units): rect = x,y,w,h (top-left); circle = x,y (centre),r." },
+);
+
+/** The teacher-side option: the bare claim plus the optional picture and region. */
+const teachOptionProps = {
+	...quizOptionProps,
+	figure: Type.Optional(
+		Type.String({
+			description: `Optional picture for this option as <svg> or mermaid source (max ${OPTION_FIGURE_MAX / 1000}k chars), drawn as a card with the label under it. Must not say correct/right/wrong.`,
+		}),
+	),
+	region: Type.Optional(regionSchema),
 };
 
 /** GLM wobble guard (owner-approved, 2026-09-26): models sometimes emit
@@ -107,14 +157,104 @@ export function askOptionProblems(options: Array<{ label: string; value?: string
 	return optionProblems(options).problems;
 }
 
+/** The drawing area of an svg: its viewBox, else its width/height. Null when the root declares neither. */
+export function svgViewBox(svg: string): { x: number; y: number; w: number; h: number } | null {
+	const root = /^\s*<svg[^>]*>/i.exec(svg)?.[0] ?? "";
+	const attr = (name: string) => new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i").exec(root)?.[1];
+	const vb = (attr("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+	if (vb.length === 4 && vb.every(Number.isFinite) && vb[2]! > 0 && vb[3]! > 0) return { x: vb[0]!, y: vb[1]!, w: vb[2]!, h: vb[3]! };
+	const w = Number.parseFloat(attr("width") ?? "");
+	const h = Number.parseFloat(attr("height") ?? "");
+	return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? { x: 0, y: 0, w, h } : null;
+}
+
+/** Where a region sits over its figure, as percentages of the figure's box (the overlay's CSS). */
+export function regionBox(region: FigureRegion, vb: { x: number; y: number; w: number; h: number }): { left: number; top: number; width: number; height: number } {
+	const r = region.shape === "circle" ? (region.r ?? 0) : 0;
+	const x = region.shape === "circle" ? region.x - r : region.x;
+	const y = region.shape === "circle" ? region.y - r : region.y;
+	const w = region.shape === "circle" ? r * 2 : (region.w ?? 0);
+	const h = region.shape === "circle" ? r * 2 : (region.h ?? 0);
+	const pct = (n: number) => Math.round(n * 1e4) / 1e4;
+	return { left: pct(((x - vb.x) / vb.w) * 100), top: pct(((y - vb.y) / vb.h) * 100), width: pct((w / vb.w) * 100), height: pct((h / vb.h) * 100) };
+}
+
+/** An option picture must not argue for itself (the 2026-09-26 no-description ruling): its drawn text is checked, not its markup. */
+function figureLeaks(figure: string): boolean {
+	const text = /^\s*<svg/i.test(figure) ? figure.replace(/<[^>]*>/g, " ") : figure;
+	return /\b(correct|right|wrong)\b/i.test(text);
+}
+
+/** A question's own picture (quiz and explain alike): one whole <svg> element, small enough to send. */
+export function questionFigureProblems(figure: string | undefined): string[] {
+	if (figure === undefined) return [];
+	if (figure.length > QUESTION_FIGURE_MAX) return [`figure is over ${QUESTION_FIGURE_MAX / 1000}k characters — draw it smaller.`];
+	if (!/^\s*<svg[\s>]/i.test(figure) || !/<\/svg>\s*$/i.test(figure)) return ["figure must be one whole <svg>…</svg> element."];
+	return [];
+}
+
+/** When and how to draw, said where the decision is made (the field), not only in the system prompt (ENG-04, 10 Nov: ten
+ *  questions about a visual pipeline, none with a picture). Shared by the quiz and explain figure fields. */
+const FIGURE_WHEN =
+	"Draw one whenever the question is about something with a shape: stages in order, memory or buffers, positions or " +
+	"coordinates, a triangle or grid, a tree or graph, a table of numbers. A few labelled shapes are enough " +
+	'(<svg viewBox="0 0 320 120"> with rect, circle, line, polygon and text at font-size 14), and only what you are sure of.';
+
+/** The P9 form rules: order needs 3-7 plain items; a figure needs a measurable svg; regions come with a figure and on every option
+ *  or none; option pictures stay small and neutral. */
+function formProblems(input: {
+	options: Array<{ label: string; figure?: string; region?: FigureRegion }>;
+	multiSelect?: boolean;
+	form?: string;
+	figure?: string;
+}): string[] {
+	const problems: string[] = [];
+	const opts = input.options;
+	const vb = input.figure ? svgViewBox(input.figure) : null;
+	problems.push(...questionFigureProblems(input.figure));
+	opts.forEach((o, i) => {
+		if (o.figure === undefined) return;
+		if (o.figure.length > OPTION_FIGURE_MAX) problems.push(`options[${i}].figure is over ${OPTION_FIGURE_MAX / 1000}k characters — draw it smaller.`);
+		else if (figureLeaks(o.figure)) problems.push(`options[${i}].figure says correct/right/wrong — a picture must not argue for itself; remove that text.`);
+	});
+	const withRegion = opts.filter((o) => o.region !== undefined).length;
+	if (withRegion > 0) {
+		if (withRegion !== opts.length) problems.push("Give every option a region, or none: an option without one could not be pointed at.");
+		if (!input.figure) problems.push("options carry regions, so the question needs a figure to point on.");
+		else if (!vb) problems.push("figure needs a viewBox (or width and height) so regions can be placed.");
+		opts.forEach((o, i) => {
+			const g = o.region;
+			if (!g) return;
+			const ok =
+				g.shape === "circle"
+					? (g.r ?? 0) > 0
+					: (g.w ?? 0) > 0 && (g.h ?? 0) > 0;
+			if (!ok) {
+				problems.push(`options[${i}].region: ${g.shape === "circle" ? "a circle needs r > 0" : "a rect needs w > 0 and h > 0"}.`);
+			} else if (vb && (g.x < vb.x || g.y < vb.y || g.x > vb.x + vb.w || g.y > vb.y + vb.h)) {
+				problems.push(`options[${i}].region starts outside the figure (viewBox ${vb.x} ${vb.y} ${vb.w} ${vb.h}).`);
+			}
+		});
+	}
+	if (input.form === "order") {
+		if (opts.length < ORDER_MIN_ITEMS || opts.length > ORDER_MAX_ITEMS) problems.push(`form "order" takes ${ORDER_MIN_ITEMS}-${ORDER_MAX_ITEMS} items (got ${opts.length}).`);
+		if (input.multiSelect === true) problems.push('form "order" is not multiSelect.');
+		if (withRegion > 0) problems.push('form "order" items carry no regions.');
+	}
+	return problems;
+}
+
 /** The full quiz authoring contract: option sanity + correctAnswer must be
  *  gradeable. Empty result = a quiz the dock can arm and grade faithfully. */
 export function quizInputProblems(input: {
-	options: Array<{ label: string; value?: string }>;
+	options: Array<{ label: string; value?: string; figure?: string; region?: FigureRegion }>;
 	correctAnswer: string | string[];
 	multiSelect?: boolean;
+	form?: string;
+	figure?: string;
 }): string[] {
 	const { problems, keys } = optionProblems(input.options);
+	problems.push(...formProblems(input));
 
 	// Preserve exact option keys before trying copy-syntax cleanup — the
 	// same option-aware coercion runs at the display and grading seams.
@@ -122,6 +262,15 @@ export function quizInputProblems(input: {
 	const unique = [...new Set(entries)];
 	if (unique.length === 0 || unique.some((v) => v.length === 0)) {
 		problems.push("correctAnswer is required — provide the value (or label) of the correct option(s).");
+		return problems;
+	}
+	if (input.form === "order") {
+		// The ordered list of ALL item values, first to last: a permutation of the items.
+		if (entries.length !== keys.length || unique.length !== entries.length || unique.some((v) => !keys.includes(v))) {
+			problems.push(
+				`form "order": correctAnswer must list every item value exactly once, first to last (${keys.map((k) => `"${k}"`).join(", ")} in the right order).`,
+			);
+		}
 		return problems;
 	}
 	for (const v of unique) {
@@ -264,7 +413,29 @@ export const quizInputObject = Type.Object({
 			"one node for as many turns as the understanding needs — one reasoning step at a time, never rush forward. " +
 			"For off-map checks use ask_user_question.",
 	}),
+	form: Type.Optional(
+		Type.Union([Type.Literal("pick"), Type.Literal("order")], {
+			description:
+				"How the learner answers, as a bare word: pick (default) = choose; order = put the options (3-7, the items) in the right order — " +
+				"correctAnswer is then the array of ALL item values, first to last; no multiSelect. Both show the question `figure` and option figures.",
+		}),
+	),
+	figure: Type.Optional(
+		Type.String({
+			description:
+				`Optional picture above the question, one whole <svg> element with a viewBox (max ${QUESTION_FIGURE_MAX / 1000}k chars). ` +
+				"With option regions it becomes click-to-point: the learner clicks the place on it. " + FIGURE_WHEN,
+		}),
+	),
 	...quizInputBase.properties,
+	options: Type.Array(Type.Object(teachOptionProps), {
+		minItems: 2,
+		description:
+			"REQUIRED. The answer options (2 or more) as a JSON ARRAY of option objects — never a JSON-encoded string. " +
+			"Options only — there is no free-text mode. Give each option a stable `value`; you reference the correct one by that value in correctAnswer. " +
+			"Never add your own 'I don't know' option — that choice is added for you. " +
+			"With `figure` set, an option may carry a `region` on it (every option or none).",
+	}),
 });
 
 /** The PROBE-side quiz declaration: the shared authoring contract, no
@@ -274,7 +445,18 @@ export const quizInputObject = Type.Object({
  *  teacher, so nothing invites misuse). Structurally identical to
  *  quizInputBase (the old superRefine never reached the wire — it ran at
  *  the call boundary, where quizInputProblems runs now). */
-export const probeQuizInputSchema = quizInputBase;
+/** The strand a course-check question tests (the prober's tools only): first, so it is the field least dropped. In a course check a
+ *  question on another strand than probe_next's pick is refused (agent/tools/probe.ts withStrandGuard), and the card shows the
+ *  strand as its course topic. */
+export const OVERVIEW_STRAND = "overview";
+const strandField = Type.Optional(
+	Type.String({
+		description:
+			"Course check only: the strand this question tests, exactly the `strand` probe_next gave you (a learner's pick goes to probe_next as pick first). " +
+			`"${OVERVIEW_STRAND}" for the one opening big-picture question. Leave it out in any other session.`,
+	}),
+);
+export const probeQuizInputSchema = Type.Object({ strand: strandField, ...quizInputBase.properties });
 
 /** The DISPLAY parse for persisted quiz calls (tool-parts.ts): the base
  *  + `type` as an OPTIONAL plain string (old records carry none, and
@@ -285,7 +467,11 @@ export const probeQuizInputSchema = quizInputBase;
  *  no type. */
 export const quizDisplayInputSchema = Type.Object({
 	...quizInputBase.properties,
+	strand: Type.Optional(Type.String()),
+	options: Type.Array(Type.Object(teachOptionProps), { minItems: 2 }),
 	type: Type.Optional(Type.String()),
+	form: Type.Optional(Type.String()),
+	figure: Type.Optional(Type.String()),
 });
 
 // ─── the explain tool (free-recall quizzing, owner 2026-09-27) ─────────────
@@ -317,6 +503,9 @@ export const explainInputBase = Type.Object({
 	),
 });
 
+/** The PROBE-side explain declaration (recall): the base with the course check's strand first. */
+export const probeExplainInputSchema = Type.Object({ strand: strandField, ...explainInputBase.properties });
+
 /** The TEACH-side explain object: base + the plan-position field (same
  *  semantics as the quiz's nodeId — the seam recognizes BOTH tools). */
 /** The TEACH-side explain object: base + the teaching-cycle role field
@@ -334,6 +523,12 @@ export const explainInputObject = Type.Object({
 			"one node for as many turns as the understanding needs — one reasoning step at a time, never rush forward. " +
 			"For off-map checks use ask_user_question.",
 	}),
+	// The picture is decided before the question is written, as on the quiz (P9 order: role, target, form, figure, content).
+	figure: Type.Optional(
+		Type.String({
+			description: `Optional picture above the question, one whole <svg> element with a viewBox (max ${QUESTION_FIGURE_MAX / 1000}k chars). ` + FIGURE_WHEN,
+		}),
+	),
 	...explainInputBase.properties,
 });
 
@@ -344,16 +539,18 @@ export const explainInputObject = Type.Object({
  *  The PROBE recall parses against the bare base. */
 export const explainDisplayInputSchema = Type.Object({
 	...explainInputBase.properties,
+	strand: Type.Optional(Type.String()),
 	type: Type.Optional(Type.String()),
+	figure: Type.Optional(Type.String()),
 });
 
 /** The explain authoring contract: the commitment must exist. Empty
  *  result = an explain the dock can arm and the model can grade against. */
-export function explainInputProblems(input: { correctAnswer: string }): string[] {
+export function explainInputProblems(input: { correctAnswer: string; figure?: string }): string[] {
 	if (input.correctAnswer.trim().length === 0) {
 		return ["correctAnswer is required — commit to the full correct answer BEFORE posing the question."];
 	}
-	return [];
+	return questionFigureProblems(input.figure);
 }
 
 /** The tool names that carry the quizzing mechanic — the teach seam
@@ -394,7 +591,7 @@ export const askInputSchema = Type.Object({
 export type QuizToolInput = Static<typeof quizInputObject>;
 export type AskToolInput = Static<typeof askInputSchema>;
 export type ExplainToolInput = Static<typeof explainInputObject>;
-export type ProbeExplainToolInput = Static<typeof explainInputBase>;
+export type ProbeExplainToolInput = Static<typeof probeExplainInputSchema>;
 
 
 /** A real selected answer, in the order the options were displayed. */
@@ -421,12 +618,16 @@ export interface QuestionData {
 	context?: string;
 	mode: QuestionMode;
 	options: QuizOption[]; // display order (post-shuffle)
+	/** quiz only: the answer shape (absent = pick). */
+	form?: QuizForm;
 	// quiz only. NEVER send to the client before answering:
 	correctIndices?: number[];
 	// explain only. NEVER send to the client before answering:
 	committedAnswer?: string;
 	// quiz only (the MC "why"). NEVER send to the client before answering:
 	explanation?: string;
+	// order only. NEVER send to the client before answering: 1-based display indices, first to last
+	correctOrder?: number[];
 	createdAt: string;
 }
 
@@ -465,6 +666,10 @@ export interface QuestionAnswerData {
 	confidence?: number; // quiz only: the learner's stated probability (0-100, raw) that his selected answer is correct — never sent on "I don't know" (owner, 2026-10-01)
 	correct?: boolean; // quiz only
 	correctIndices?: number[]; // quiz only (rendering)
+	/** order only: `answers` is the learner's order (first to last; `index` is the row's position when shown), `correctIndices` the right
+	 *  order in the same indices, `score` the share of rows in relative order (longest increasing run / n). */
+	form?: QuizForm;
+	score?: number;
 	committed?: string; // explain only (rendering): the model's committed answer
 	explanation?: string; // quiz only (rendering)
 	dismissed?: boolean;
@@ -500,6 +705,27 @@ export interface AnswerRequest {
 export const CONFIDENCE_STOPS: readonly number[] = [0, 30, 50, 70, 90, 100];
 export const DEFAULT_CONFIDENCE_INDEX = 2;
 
+/** The learner-facing form of confidence: one optional tap in plain words. The model still gets a
+ *  percentage (it reads confidence against the verdict), so the words map to numbers: "guessing" is
+ *  chance for this question (1 over the option count), "fairly sure" 70, "certain" 95. */
+export const CONFIDENCE_LEVELS = [
+	{ id: "guess", label: "Just guessing" },
+	{ id: "fairly", label: "Fairly sure" },
+	{ id: "certain", label: "Certain" },
+] as const;
+
+export function confidenceLevelValue(level: number, optionCount: number): number | undefined {
+	if (level === 0) return Math.round(100 / Math.max(2, optionCount));
+	if (level === 1) return 70;
+	if (level === 2) return 95;
+	return undefined; // nothing tapped: nothing sent
+}
+
+/** A stored percentage back in words, for the answered record. */
+export function confidenceWord(value: number): string {
+	return value >= 90 ? "Certain" : value >= 60 ? "Fairly sure" : "Just guessing";
+}
+
 // ─── dock selection (the client state machine, pure for tests) ─────────────
 
 /** The question dock's selection state (0-based indices in display order). */
@@ -519,6 +745,8 @@ export interface QuestionFormDraft {
 	other: string;
 	text: string;
 	confidenceIndex: number;
+	/** order form: the rows' sequence when submitted, as indices into the shown options. */
+	order?: number[];
 }
 
 export interface QuestionDraft {
@@ -556,7 +784,7 @@ export function toggleOther(mode: SelectMode, sel: DockSelection): DockSelection
 // ─── options ────────────────────────────────────────────────────────────────
 
 export function normalizeOptions(
-	options: string | Array<{ label: string; value?: string; description?: string }> | undefined,
+	options: string | Array<{ label: string; value?: string; description?: string; figure?: string; region?: FigureRegion }> | undefined,
 ): QuizOption[] {
 	const seen = new Set<string>();
 	// The persisted tool call can carry GLM's string-encoded options —
@@ -564,13 +792,15 @@ export function normalizeOptions(
 	// prepareArguments runs pre-validation (see parseOptionsIfString).
 	const coerced = parseOptionsIfString(options);
 	const list = Array.isArray(coerced)
-		? (coerced as Array<{ label: string; value?: string; description?: string }>)
+		? (coerced as Array<{ label: string; value?: string; description?: string; figure?: string; region?: FigureRegion }>)
 		: [];
 	return list
 		.map((option) => ({
 			label: option.label.trim(),
 			value: option.value?.trim() || option.label.trim(),
 			description: option.description?.trim() || undefined,
+			...(option.figure?.trim() ? { figure: option.figure.trim() } : {}),
+			...(option.region ? { region: option.region } : {}),
 		}))
 		.filter((option) => {
 			if (option.label.length === 0) return false;
@@ -616,6 +846,13 @@ export function shuffleOptions(options: QuizOption[], rand: () => number = Math.
 		out[i] = b;
 		out[j] = a;
 	}
+	return out;
+}
+
+/** The order form's starting list: the seeded shuffle, never the answer itself (a list that starts solved would be a free right answer). */
+export function shuffleItems(options: QuizOption[], rand: () => number, correctValues: readonly string[]): QuizOption[] {
+	const out = shuffleOptions(options, rand);
+	if (out.length > 1 && out.every((o, i) => o.value === correctValues[i])) [out[0], out[1]] = [out[1]!, out[0]!];
 	return out;
 }
 
@@ -683,6 +920,139 @@ export function isCorrect(selectedIndices: number[], correctIndices: number[]): 
 	return a.every((v, i) => v === b[i]);
 }
 
+// ─── order form (P9a) ───────────────────────────────────────────────────────
+
+/** The correct sequence as 1-based display indices, first to last. Keyed by value like resolveCorrect, so a typo is an error. */
+export function resolveOrder(
+	correctAnswer: string | string[] | undefined,
+	options: QuizOption[],
+): { order: number[]; error?: string } {
+	if (correctAnswer === undefined) return { order: [], error: "correctAnswer is required" };
+	const arr = coerceCorrectAnswer(correctAnswer, options.map((o) => o.value));
+	const byValue = new Map(options.map((o, i) => [o.value, i + 1]));
+	const order: number[] = [];
+	for (const raw of arr) {
+		const idx = byValue.get(raw.trim());
+		if (idx === undefined) return { order: [], error: `correctAnswer "${raw}" does not match any item value` };
+		order.push(idx);
+	}
+	if (new Set(order).size !== options.length) return { order: [], error: "correctAnswer must list every item once" };
+	return { order };
+}
+
+/** Share of rows that stand in the right order relative to each other: the longest run of the learner's rows that
+ *  also appears in that order in the answer key, over the row count. 1 = exact. */
+export function orderScore(got: readonly number[], want: readonly number[]): number {
+	if (want.length === 0) return 0;
+	const pos = new Map(want.map((v, i) => [v, i]));
+	const seq = got.map((v) => pos.get(v)).filter((v): v is number => v !== undefined);
+	const tails: number[] = []; // patience sorting: tails[k] = smallest end of an increasing run of length k+1
+	for (const v of seq) {
+		let lo = 0;
+		let hi = tails.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >> 1;
+			if (tails[mid]! < v) lo = mid + 1;
+			else hi = mid;
+		}
+		tails[lo] = v;
+	}
+	return tails.length / want.length;
+}
+
+/** "C, A, B" / "c a b" / "C then A then B" → the rows in that order, as 0-based positions in the list as SHOWN. Null unless it names every row once
+ *  (a dictated sentence of reasoning is not an order). Letters beyond the row count are not an order. */
+export function parseSpokenOrder(text: string, count: number): number[] | null {
+	const tokens = text
+		.toUpperCase()
+		.replace(/[.,;:!?]/g, " ")
+		.split(/\s+/)
+		.filter((t) => t && t !== "THEN" && t !== "AND" && t !== "NEXT" && t !== "FIRST" && t !== "LAST");
+	if (tokens.length !== count || tokens.some((t) => !/^[A-Z]$/.test(t))) return null;
+	const idx = tokens.map((t) => t.charCodeAt(0) - 65);
+	return idx.every((i) => i < count) && new Set(idx).size === count ? idx : null;
+}
+
+/** What a dictated answer to a pick card means: which options (0-based, as SHOWN), or "I don't know". */
+export type SpokenChoice = { picks: number[] } | { dontKnow: true };
+
+const SPOKEN_LETTER: Record<string, string> = { bee: "b", cee: "c", sea: "c", see: "c", dee: "d", ay: "a", eh: "a", eff: "f", gee: "g" };
+const SPOKEN_ORDINAL: Record<string, number> = {
+	first: 0, second: 1, third: 2, fourth: 3, fifth: 4, sixth: 5, seventh: 6, eighth: 7,
+	one: 0, two: 1, to: 1, too: 1, three: 2, four: 3, for: 3, five: 4, six: 5, seven: 6, eight: 7,
+};
+const LEAD_WORDS = new Set(["i", "ill", "id", "will", "would", "pick", "choose", "chose", "take", "select", "go", "with", "think", "its", "it", "is", "the", "answer", "option", "choice", "number", "letter", "my", "final", "guess", "say", "going", "has", "to", "be", "thats", "that", "um", "uh", "so", "ok", "okay", "well", "one"]);
+
+const speechWords = (t: string): string[] =>
+	t.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9à-ɏ ]+/g, " ").split(/\s+/).filter(Boolean);
+
+/**
+ * "B" / "the second one" / "option 3" / "Newton" / "A and C" (multi) / "I don't know" → the choice a pick card is answered with, or null when the
+ * words are reasoning, not a choice. Only SHORT utterances count: a sentence that merely mentions an option is the learner thinking aloud.
+ * `labels`: the option labels in the order shown. Pure.
+ */
+export function parseSpokenChoice(text: string, labels: readonly string[], multi = false): SpokenChoice | null {
+	const words = speechWords(text);
+	if (words.length === 0 || labels.length === 0) return null;
+	const joined = words.join(" ");
+	if (/^(i dont know|dont know|no idea|i have no idea|not sure|i am not sure|im not sure|i cant say|skip)( .*)?$/.test(joined) && words.length <= 6) return { dontKnow: true };
+	const count = labels.length;
+	// The words that remain once the filler around a pick ("I'd go with ...", "the answer is ...") is taken off the front.
+	let rest = words.slice();
+	while (rest.length > 1 && LEAD_WORDS.has(rest[0]!)) rest.shift();
+	rest = rest.filter((w) => w !== "and" && w !== "then" && w !== "also" && w !== "both");
+	const asLetter = (w: string): number | null => {
+		const l = w.length === 1 ? w : SPOKEN_LETTER[w];
+		if (!l || !/^[a-z]$/.test(l)) return null;
+		const i = l.charCodeAt(0) - 97;
+		return i < count ? i : null;
+	};
+	const letters = rest.map(asLetter);
+	if (letters.length > 0 && letters.every((i) => i !== null)) {
+		const picks = [...new Set(letters as number[])];
+		return multi || picks.length === 1 ? { picks } : null;
+	}
+	// "second", "the second one", "option 3", "two"
+	const ordWords = rest.filter((w) => w !== "one" || rest.length === 1);
+	const ords = ordWords.map((w) => (/^\d{1,2}$/.test(w) ? Number(w) - 1 : SPOKEN_ORDINAL[w] ?? null));
+	if (ords.length > 0 && ords.length <= 3 && ords.every((i) => i !== null && i >= 0 && i < count)) {
+		const picks = [...new Set(ords as number[])];
+		if (multi || picks.length === 1) return { picks };
+	}
+	// the option's own words: its label said (nearly) exactly, with only a little around it
+	const clean = (x: string) => speechWords(x).join(" ");
+	let best: { i: number; score: number }[] = [];
+	labels.forEach((label, i) => {
+		const l = clean(label);
+		if (!l) return;
+		let score = 0;
+		if (joined === l || rest.join(" ") === l) score = 3;
+		else if ((` ${joined} `).includes(` ${l} `) && joined.length <= l.length + 24) score = 2;
+		else if (rest.join(" ").length >= 5 && l.includes(rest.join(" ")) && rest.join(" ").length * 2 >= l.length) score = 1;
+		if (score > 0) best.push({ i, score });
+	});
+	if (best.length === 0) return null;
+	const top = Math.max(...best.map((b) => b.score));
+	best = best.filter((b) => b.score === top);
+	return best.length === 1 ? { picks: [best[0]!.i] } : null;
+}
+
+/** What is said back after a spoken choice, so the learner hears what was taken: "B, sent" / "A and C, sent" / "I don't know, sent". */
+export function spokenChoiceBack(choice: SpokenChoice): string {
+	if ("dontKnow" in choice) return "I don't know, sent.";
+	const l = choice.picks.map((i) => String.fromCharCode(65 + i));
+	return `${l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]}, sent.`;
+}
+
+/** Move one row (from → to), the rest keep their order. Out-of-range moves leave the list as it was. */
+export function moveRow<T>(list: readonly T[], from: number, to: number): T[] {
+	if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return [...list];
+	const out = [...list];
+	const [item] = out.splice(from, 1);
+	out.splice(to, 0, item!);
+	return out;
+}
+
 // ─── arming + answering ─────────────────────────────────────────────────────
 
 export function toClientQuestion(qd: QuestionData): ClientQuestion {
@@ -726,15 +1096,25 @@ export function buildAnswer(qd: QuestionData, req: AnswerRequest, tool?: string)
 			if (!opt) continue; // unknown value — ignore
 			base.answers.push({ label: opt.label, value: opt.value, index: opt.index });
 		}
-		base.answers.sort((a, b) => a.index - b.index);
+		// An order answer keeps the learner's sequence; every other answer is in display order.
+		if (qd.form !== "order") base.answers.sort((a, b) => a.index - b.index);
 	}
 	if (req.other?.trim()) base.other = req.other.trim();
 	if (req.text?.trim()) base.text = req.text.trim();
 
 	if (qd.kind === "quiz") {
-		base.correctIndices = qd.correctIndices ?? [];
 		base.explanation = qd.explanation;
-		base.correct = base.dontKnow ? false : isCorrect(base.answers.map((a) => a.index), qd.correctIndices ?? []);
+		if (qd.form === "order") {
+			const want = qd.correctOrder ?? [];
+			const got = base.answers.map((a) => a.index);
+			base.form = "order";
+			base.correctIndices = want;
+			base.score = base.dontKnow ? 0 : orderScore(got, want);
+			base.correct = !base.dontKnow && got.length === want.length && got.every((v, i) => v === want[i]);
+		} else {
+			base.correctIndices = qd.correctIndices ?? [];
+			base.correct = base.dontKnow ? false : isCorrect(base.answers.map((a) => a.index), qd.correctIndices ?? []);
+		}
 		// The confidence slider rides on real quiz answers only — never on
 		// "I don't know" (no answer, no probability). Clamped defensively;
 		// the dock snaps to the grid, the record accepts any integer.
@@ -782,8 +1162,13 @@ export function compactAnswerForModel(ad: QuestionAnswerData): Record<string, un
 	if (ad.dontKnow) out.dontKnow = true;
 	// Array.isArray: the seam is called with `unknown` answers (test
 	// fixtures, foreign records) — degrade to omission, never crash.
-	if (Array.isArray(ad.answers) && ad.answers.length > 0)
-		out.answers = ad.answers.map((a) => ({ index: a.index, label: a.label }));
+	if (Array.isArray(ad.answers) && ad.answers.length > 0) {
+		if (ad.form === "order") {
+			// The learner's sequence, first to last, in words — plus how much of it held.
+			out.order = ad.answers.map((a) => a.label);
+			if (ad.score !== undefined && !ad.dontKnow) out.inOrder = `${Math.round(ad.score * ad.answers.length)} of ${ad.answers.length}`;
+		} else out.answers = ad.answers.map((a) => ({ index: a.index, label: a.label }));
+	}
 	if (ad.text) out.text = ad.text;
 	if (ad.other) out.other = ad.other;
 	// The verdict + stated confidence are the learner's PERFORMANCE — new

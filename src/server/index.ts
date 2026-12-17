@@ -16,6 +16,23 @@ export { joinPages } from "../agent/subagents/pdf-markdown.ts";
 export * from "./commit-positions.ts";
 export * from "./jobs.ts";
 export * from "./stores.ts";
+export { courseAssessment, deleteFolder, ensureFolder, getFolder, listFolders, markLesson } from "../store/folders.ts";
+export { conceptIndex } from "./learner-model.ts";
+export { buildConceptMap, conceptMapVersioned } from "./concept-map.ts";
+export { conceptSortStatus, runConceptSort, scheduleConceptSort } from "./concept-autosort.ts";
+export { settleNames } from "./name-settle.ts";
+export { englishConceptNames, buildConceptTree, placeConcept, plannedEmbeds as plannedConceptEmbeds, planPrompts as planConceptCuration, runCuration as runConceptCuration, chosenEmbedder, type CurationMode } from "./concept-curation.ts";
+export * from "./library.ts";
+export * from "./library-import.ts";
+export { getProfile, saveProfile } from "../store/learner.ts";
+export { clearPreference, memoryNotes, preferencePhrases, writeEmptyMemory } from "../store/learner-memory.ts";
+export * from "./studyflow.ts";
+export * from "./study-next.ts";
+export * from "./studyflow-sync.ts";
+export * from "./studyflow-actions.ts";
+export { pendingUpdates, pumpOnce, resolveRefused, startStudyflowPump, type PendingUpdate } from "./studyflow-pump.ts";
+export { studiedInStudyflow, studyflowLedger } from "./studyflow-progress.ts";
+export * from "./library-search.ts";
 export { readRenderSettings, writeRenderSettings } from "../store/render-settings.ts";
 // The settings record + prompt overrides (settings-storage wave, 2026-09-19).
 // The *Record aliases keep the app/api/settings routes explicit about which
@@ -30,7 +47,7 @@ export { isValidSegmentPath } from "../core/prompt-segments.ts";
 // The canonical segment discovery/resolution lives in the agent layer
 // (composition is an agent concern); the barrel re-exports it for the
 // routes — server→agent is the lawful direction (chat-handler precedent).
-export { effectivePromptSegments, allSegmentPaths, readPromptOverride } from "../agent/prompt-segments.ts";
+export { effectivePromptSegments, effectivePurposeSegments, effectiveSetupSegments, purposeDoctrine, allSegmentPaths, readPromptOverride } from "../agent/prompt-segments.ts";
 
 // The auth/keys composition (auth-keys wave, 2026-09-19): the curated
 // key catalog + the env-reflecting store behind GET/PUT/DELETE /api/keys.
@@ -43,11 +60,13 @@ export * from "./settings-body.ts";
 export { fileAccessConfigurationError } from "./file-access.ts";
 export * from "./turn-liveness.ts";
 export * from "./turn-runs.ts";
+export * from "./turn-state.ts";
 export * from "./dismissal-park.ts";
 export * from "./compaction.ts";
 export { runPiTurn, piTurnResponse, type PiTurnHandle, type PiTurnSpec } from "./pi/ui-stream.ts";
 export * from "./observability.ts";
 export * from "./model-catalog.ts";
+export * from "./default-models.ts";
 export { subscriptionControlsResponse, subscriptionBrowserResponse } from "./web-subscription-http.ts";
 export { sessionCost } from "./pricing.ts";
 export { claudeCodeInstallationResponse } from "./claude-code.ts";
@@ -55,3 +74,6 @@ export { claudeCodeInstallationResponse } from "./claude-code.ts";
 // No import side effects; the boot sync lives in stores.ts.
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
+export * from "./voice.ts";
+export * from "./dictation-vocabulary.ts";
+export { isLessonSession, lessonMetaFor, lessonPageFor } from "./lesson-meta.ts";

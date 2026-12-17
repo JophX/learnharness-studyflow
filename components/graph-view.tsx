@@ -67,7 +67,8 @@ import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, use
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import Link from "next/link";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
-import { incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
+import { matchConceptNames } from "@/src/core/concept-search";
+import { incrementalLayout,propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
@@ -77,6 +78,7 @@ import { MenuShell } from "@/components/menu-shell.tsx";
 import { DeleteNodeDialog } from "@/components/delete-node-dialog.tsx";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { Hint } from "@/components/ui/hint";
+import { okJson } from "@/lib/ok-json";
 import {
 	ARROW_LENGTH_LADDER,
 	CHARGE_RANGE,
@@ -116,6 +118,7 @@ const NODE_COLOR_TOKEN = "--primary";
 /** Per-device graph camera persistence (zoom+pan view state). v1 in the
  *  key: the stored shape is the renderer's d3 transform {k, x, y}. */
 const CAMERA_STORAGE_KEY = "lh.graph.camera.v1";
+const CAMERA_SIG_KEY = "lh.graph.camera.sig.v1";
 
 // ---- Render settings (the settings-panel controls) ------------------------
 //
@@ -129,10 +132,10 @@ type RenderSettings = GraphRenderSettings;
  * query is empty or matches its name or statement (case-insensitive).
  * Exported for tests; the visibility feed just consumes its verdict.
  */
-export function isNodeVisible(node: Pick<GraphNode, "name" | "statement">, query: string): boolean {
+export function isNodeVisible(node: Pick<GraphNode, "name" | "statement"> & { aliases?: readonly string[] }, query: string): boolean {
 	const q = query.trim().toLowerCase();
 	if (!q) return true;
-	return node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q);
+	return node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q) || !!matchConceptNames(q, [], node.aliases ?? []);
 }
 
 /** In-place sessions patch for a live rename (rename-shuffle fix,
@@ -257,7 +260,7 @@ function SettingSlider({
 }) {
 	return (
 		<label className={`flex flex-col gap-1${disabled ? " opacity-40" : ""}`}>
-			<span className="flex items-center justify-between text-[11px] text-muted-foreground">
+			<span className="flex items-center justify-between text-xs text-muted-foreground">
 				{label}
 				<span className="tabular-nums">{display ?? value}</span>
 			</span>
@@ -284,6 +287,29 @@ function fmtTokens(n: number | undefined): string {
 }
 
 /** Relative time for run rows: "now", "12m", "3h", "2d". */
+/** What the node colors mean, in the Profile page's words. Sits bottom-left above the composer's reach. */
+function GraphLegend() {
+	const items = [
+		{ dot: "bg-know-solid", label: "solid" },
+		{ dot: "bg-know-learning", label: "familiar" },
+		{ dot: "ring-1 ring-inset ring-know-none", label: "only said" },
+		{ dot: "bg-muted-foreground", label: "met, not shown yet" },
+	];
+	return (
+		<div
+			data-testid="graph-legend"
+			className="lh-no-drag pointer-events-none absolute bottom-52 left-3 z-10 flex flex-col gap-1 rounded-lg border bg-card/85 px-3 py-2 text-xs text-muted-foreground backdrop-blur"
+		>
+			{items.map((it) => (
+				<span key={it.label} className="flex items-center gap-2">
+					<span className={`size-2.5 shrink-0 rounded-full ${it.dot}`} />
+					{it.label}
+				</span>
+			))}
+		</div>
+	);
+}
+
 function timeAgo(startedAt: number): string {
 	const mins = Math.round((Date.now() - startedAt) / 60_000);
 	if (mins < 1) return "now";
@@ -393,7 +419,7 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 	return (
 		<div className="w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-card/95 p-3 text-xs shadow-lg backdrop-blur">
 			<div className="mb-2 flex items-baseline justify-between">
-				<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+				<span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
 					Graph pipeline costs
 				</span>
 				<span className="text-foreground tabular-nums">
@@ -405,7 +431,7 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 			</div>
 			<div className="flex flex-col gap-1">
 				{stageRows.map(([label, stage]) => (
-					<div key={label} className="flex items-baseline justify-between gap-2 text-[11px]">
+					<div key={label} className="flex items-baseline justify-between gap-2 text-xs">
 						<span className="shrink-0 text-muted-foreground">{label}</span>
 						<span className="min-w-0 text-right tabular-nums">
 							{fmtRunCost(stage.runs - stage.unpricedRuns - (stage.subscriptionRuns ?? 0) <= 0 ? null : stage.dollars, graphProviders(stage))}
@@ -422,7 +448,7 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 			</div>
 			<div className="mt-2 flex flex-col gap-0.5 border-t pt-2">
 				{costs.runs.map((run) => (
-						<div key={run.startedAt} className="flex items-baseline justify-between gap-2 text-[11px]">
+						<div key={run.startedAt} className="flex items-baseline justify-between gap-2 text-xs">
 							<span className="min-w-0 flex-1 truncate text-muted-foreground">
 								<span className="text-foreground/70">{timeAgo(run.startedAt)}</span>{" "}
 								{run.title}
@@ -498,7 +524,7 @@ function GraphSettingsControl({
 							    number — src/core/render-settings.ts). Physics keeps the
 							    fine-grained log sliders (step 5). */}
 							<SettingSlider
-								label="Node size"
+								label="Concept size"
 								min={0}
 								max={100}
 								step={10}
@@ -556,10 +582,10 @@ function GraphSettingsControl({
 						    the whole build (splat/blur/readback/blit), not just
 						    the paint. */}
 						<div className="mt-1.5 flex flex-col gap-1.5 border-t pt-1.5">
-							<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+							<span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
 								Regions
 							</span>
-							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
+							<label className="flex cursor-pointer items-center justify-between text-xs text-muted-foreground">
 								<span>Background colors</span>
 								<input
 									type="checkbox"
@@ -616,7 +642,7 @@ function GraphSettingsControl({
 									}))}
 							/>
 							<label
-								className={`flex items-center justify-between gap-2 text-[11px] text-muted-foreground${!regionTuning.enabled ? " opacity-40" : ""}`}
+								className={`flex items-center justify-between gap-2 text-xs text-muted-foreground${!regionTuning.enabled ? " opacity-40" : ""}`}
 							>
 								<span>Bitmap resolution</span>
 								<select
@@ -642,7 +668,7 @@ function GraphSettingsControl({
 							    the Background colors switch above — labels follow
 							    their own clusterLabels toggle. Size is screen px
 							    (constant at any zoom, unlike node labels). */}
-							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
+							<label className="flex cursor-pointer items-center justify-between text-xs text-muted-foreground">
 								<span>Cluster labels</span>
 								<input
 									type="checkbox"
@@ -677,11 +703,11 @@ function GraphSettingsControl({
 						    Order (user 2026-09-17): general forces first; depth
 						    anchor + its gray-out-able controls last. */}
 						<div className="mt-1.5 flex flex-col gap-1.5 border-t pt-1.5">
-							<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+							<span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
 								Physics
 							</span>
 							<SettingSlider
-								label="Node repulsion"
+								label="Concept spacing"
 								min={0}
 								max={100}
 								step={5}
@@ -852,7 +878,7 @@ export function GraphChromeRow({
 	isEmpty: boolean;
 	query: string;
 	onQuery: (v: string) => void;
-	/** The search panel's "No matching nodes." note (computed by the
+	/** The search panel's "No matching concepts." note (computed by the
 	 *  wrapper — it owns visibleIds + the snapshot). */
 	noMatch: boolean;
 	importing: boolean;
@@ -870,7 +896,7 @@ export function GraphChromeRow({
 				<div className="graph-chrome-fade-in w-56 min-w-0 shrink rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
 					<Hint
 						// ⌘F focuses node search (surface-scoped registry action).
-						label="Search nodes"
+						label="Search concepts"
 						action="find"
 						side="bottom"
 					>
@@ -880,15 +906,15 @@ export function GraphChromeRow({
 							ref={searchInputRef}
 							value={query}
 							onChange={(e) => onQuery(e.target.value)}
-							placeholder="Search nodes…"
-							aria-label="Search nodes"
+							placeholder="Search concepts…"
+							aria-label="Search concepts"
 							spellCheck={false}
 							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
 						/>
 					</div>
 					</Hint>
 					{noMatch && (
-						<div className="px-1.5 pt-1 text-[11px] text-muted-foreground">No matching nodes.</div>
+						<div className="px-1.5 pt-1 text-xs text-muted-foreground">No matching concepts.</div>
 					)}
 				</div>
 			)}
@@ -1052,7 +1078,7 @@ export function GraphView({
 	useEffect(() => {
 		let cancelled = false;
 		fetch("/api/graph")
-			.then((res) => res.json() as Promise<GraphSnapshot>)
+			.then(okJson)
 			.then((data) => {
 				if (!cancelled) setSnapshot(data);
 			})
@@ -1096,10 +1122,10 @@ export function GraphView({
 	const rowIdsRef = useRef<Set<string>>(new Set());
 	const readPipelineStatus = useCallback(() => {
 		fetch("/api/graph/status")
-			.then((res) => res.json() as Promise<{ runs: typeof pipelineRuns }>)
+			.then(okJson)
 			.then(({ runs }) => {
 				setPipelineRuns(runs);
-				const ids = new Set(runs.map((r) => r.id));
+				const ids = new Set<string>(runs.map((r: { id: string }) => r.id));
 				if ([...rowIdsRef.current].some((id) => !ids.has(id))) setRefreshTick((t) => t + 1);
 				rowIdsRef.current = ids;
 			})
@@ -1138,9 +1164,9 @@ export function GraphView({
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
 	const refreshCosts = useCallback(() => {
 		fetch("/api/graph/costs")
-			.then((res) => res.json() as Promise<GraphCostSummary>)
+			.then(okJson)
 			.then(setCosts)
-			.catch(() => {});
+			.catch(() => {}); // the cost pill is optional: it stays hidden and the next graph change re-reads it
 	}, []);
 	useEffect(() => {
 		refreshCosts();
@@ -1350,7 +1376,7 @@ export function GraphView({
 					setCtxNode(null);
 					persistCamera(t);
 				},
-				// Live physics settled: persist the new rest state. Fire-and-
+				// best-effort: live physics settled, persist the new rest state. Fire-and-
 				// forget — the next snapshot fetch carries the ledger anyway.
 				onCommit: (positions) => {
 					void fetch("/api/graph/positions", {
@@ -1363,6 +1389,11 @@ export function GraphView({
 			initialCamera,
 		);
 		rendererRef.current = renderer;
+		try {
+			renderer.restoredSig = localStorage.getItem(CAMERA_SIG_KEY);
+		} catch {
+			// Best-effort: without it the graph just re-fits on open.
+		}
 		return () => {
 			rendererRef.current = null;
 			// Flush a pending camera write so an unmount <250ms after a
@@ -1380,6 +1411,12 @@ export function GraphView({
 		};
 	}, [isEmpty]);
 
+	// The selected node keeps its own edges drawn (a big graph draws none by default).
+	const selectedNodeId = selected?.node.id ?? null;
+	useEffect(() => {
+		rendererRef.current?.setFocusNode(selectedNodeId);
+	}, [selectedNodeId, snapshot]);
+
 	// Feed #1 — data: positions + edges + clusters + resolved colors. Runs
 	// after the layout effect (same commit, declaration order) and after
 	// the construct effect, so the renderer exists and positions are fresh.
@@ -1393,6 +1430,7 @@ export function GraphView({
 				x: positions.get(n.id)?.x ?? 0,
 				y: positions.get(n.id)?.y ?? 0,
 				label: n.name,
+				...(snapshot.levels?.[n.id] ? { level: snapshot.levels[n.id] } : {}),
 			})),
 			edges: snapshot.edges.map((e) => ({ from: e.from, to: e.to })),
 			logicalEdges: snapshot.logicalEdges.map((e) => ({ from: e.from, to: e.to })),
@@ -1403,10 +1441,19 @@ export function GraphView({
 				edge: tokenHex("--ring"),
 				label: tokenHex("--muted-foreground"),
 				hoverText: tokenHex("--foreground"),
+				// What the learner model knows of each node (the Concepts page's colors): solid, familiar, only said, and met but never
+				// shown in a muted tone, so solid never looks like a node nobody checked.
+				levels: { solid: tokenHex("--know-solid"), familiar: tokenHex("--know-learning"), claim: tokenHex("--know-none"), unknown: tokenHex("--muted-foreground") },
 			},
 			// Match the app typography (Geist via the body's stack).
 			fontFamily: getComputedStyle(document.body).fontFamily,
 		});
+		try {
+			const sig = renderer.nodeSignature;
+			if (sig !== null) localStorage.setItem(CAMERA_SIG_KEY, sig);
+		} catch {
+			// Best-effort.
+		}
 	}, [snapshot, isEmpty]);
 
 	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
@@ -1658,6 +1705,7 @@ export function GraphView({
 					)}
 				</div>
 			)}
+			{!isEmpty && <GraphLegend />}
 			{/* The chain table overlay (chains-overlay plan, 2026-09-29):
 			    ABSOLUTE INSIDE the graph area (the session-overlay idiom —
 			    never a body portal) so the app chrome stays sharp and

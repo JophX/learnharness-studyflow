@@ -1,0 +1,341 @@
+{
+ "version": 1,
+ "key": "cg/t-gl-pipeline",
+ "course": "cg",
+ "lesson": {
+  "id": "t-gl-pipeline",
+  "title": "OpenGL pipeline and GLFW",
+  "skills": [
+   "gl-pipeline"
+  ]
+ },
+ "why": "First graphics workshop needs the pipeline picture.",
+ "goal": "can trace one triangle from 9 floats to the pixels it covers",
+ "hard": [
+  {
+   "id": "h1",
+   "what": "The vertex stage runs once per vertex and sees only that vertex's own floats",
+   "why": "They know C++ loops over arrays; nothing they have built runs one small program per element, in parallel, blind to its neighbours."
+  },
+  {
+   "id": "h2",
+   "what": "Three points become a filled set of pixels: the rasterizer tests each pixel centre",
+   "why": "Their picture is that the GPU draws a triangle directly; coverage as a test per pixel centre is new."
+  }
+ ],
+ "pitch": {
+  "level": "some",
+  "assumptions": [
+   "knows C++ basics"
+  ],
+  "hooks": [
+   "their game project"
+  ]
+ },
+ "minutes": {
+  "core": 45,
+  "full": 60
+ },
+ "opening": {
+  "say": [
+   "Nine floats: -0.5 -0.5 0, 0.5 -0.5 0, 0 0.5 0.",
+   "That is everything the GPU gets for one triangle, and a few thousand pixels light up."
+  ],
+  "show": {
+   "lab": {
+    "id": "gl-pipeline",
+    "scenario": "one-triangle",
+    "path": "Lab: pipeline"
+   },
+   "fallback": "Read the 9 floats from workshops/ws1/shaders/vshader.glsl and write the position of vertex 0 by hand."
+  },
+  "activity": {
+   "kind": "predict",
+   "instruction": "Predict how many pixels light up on a 100 by 100 window before you press Play.",
+   "timeboxMin": 3,
+   "deliverable": "your guess and the lab's count",
+   "where": {
+    "place": "app"
+   }
+  }
+ },
+ "steps": [
+  {
+   "id": "s1",
+   "title": "Vertices in",
+   "for": "h1",
+   "owner": "together",
+   "skills": [
+    "gl-pipeline"
+   ],
+   "minutes": 15,
+   "core": true,
+   "load": "medium",
+   "say": [
+    "The vertex stage runs once per vertex and sees only its own three floats."
+   ],
+   "show": {
+    "lab": {
+     "id": "gl-pipeline",
+     "scenario": "one-triangle",
+     "path": "Lab: pipeline"
+    },
+    "fallback": "Read the 9 floats from workshops/ws1/shaders/vshader.glsl and write the position of vertex 0 by hand."
+   },
+   "activity": {
+    "kind": "lab",
+    "instruction": "Lab -> chip One triangle -> Reset -> Step until VERTEX",
+    "timeboxMin": 10,
+    "deliverable": "what they saw and the number they got",
+    "where": {
+     "place": "app",
+     "path": "workshops/ws1/shaders/vshader.glsl"
+    }
+   },
+   "good": "Vertex 0 reads -0.5, -0.5, 0, 1 after VERTEX, and they say why the 1 appeared; they can check it by stepping vertex 1 and getting 0.5, -0.5, 0, 1.",
+   "poor": "They expect all three vertices to change together: the loop picture. Step one vertex at a time and ask what vertex 0 could know about vertex 1.",
+   "check": {
+    "items": [
+     {
+      "form": "trace",
+      "q": "Trace vertex 1 through the vertex stage with an identity matrix.",
+      "expected": "0.5, -0.5, 0, 1"
+     },
+     {
+      "form": "number",
+      "q": "Scale x by 2: what is vertex 1 x now?",
+      "expected": "1.0"
+     },
+     {
+      "form": "explain",
+      "q": "Explain why vertex 0 never sees vertex 1.",
+      "expected": "The stage runs once per vertex with only that vertex's attributes."
+     }
+    ]
+   },
+   "faq": [
+    {
+     "q": "Why not draw in 2D directly?",
+     "a": "The GPU only knows triangles in clip space; every drawing is converted to them first."
+    }
+   ]
+  },
+  {
+   "id": "s2",
+   "title": "Rasterization",
+   "for": "h2",
+   "owner": "theirs",
+   "skills": [
+    "gl-pipeline"
+   ],
+   "minutes": 15,
+   "core": true,
+   "load": "medium",
+   "say": [],
+   "show": {
+    "lab": {
+     "id": "gl-pipeline",
+     "scenario": "one-triangle",
+     "path": "Lab: pipeline"
+    },
+    "fallback": "Draw the triangle on 10 by 10 squared paper and mark the squares whose centre is inside."
+   },
+   "activity": {
+    "kind": "predict",
+    "instruction": "Halve the scale, predict the new pixel count, then Step until RASTER and read it.",
+    "predictFirst": "How many pixels light up when every side is half as long?",
+    "timeboxMin": 10,
+    "deliverable": "their prediction and the count the lab shows",
+    "where": {
+     "place": "app"
+    }
+   },
+   "good": "About a quarter of the first count (625 against 2500), with the reason: the count follows the area, because each pixel centre is one sample.",
+   "poor": "Half the count: they scale by the side, not the area. Ask how many squares fit in a square of half the side.",
+   "check": {
+    "items": [
+     {
+      "form": "trace",
+      "q": "Trace which pixel centre `(50, 50)` falls in.",
+      "expected": "inside the triangle"
+     },
+     {
+      "form": "explain",
+      "q": "Explain why the count scales with area.",
+      "expected": "Each pixel centre is a sample; area equals the number of samples inside."
+     }
+    ]
+   },
+   "faq": []
+  },
+  {
+   "id": "s3",
+   "title": "Fragments and GLFW",
+   "for": "h2",
+   "owner": "theirs",
+   "skills": [
+    "gl-pipeline"
+   ],
+   "minutes": 15,
+   "core": true,
+   "load": "medium",
+   "say": [],
+   "activity": {
+    "kind": "local-look",
+    "instruction": "Open workshops/ws1/shaders/vshader.glsl and find the line that writes gl_Position",
+    "timeboxMin": 10,
+    "deliverable": "the line, and what it hands to the next stage",
+    "where": {
+     "place": "machine",
+     "path": "workshops/ws1/shaders/vshader.glsl"
+    }
+   },
+   "good": "The line assigning gl_Position, and that it is the vertex stage's whole output: the rasterizer reads it to know where the corners are.",
+   "poor": "They point at the colour output: the fragment shader's line. Ask which file runs once per vertex.",
+   "check": {
+    "items": [
+     {
+      "form": "number",
+      "q": "How many fragments run for 2500 covered pixels?",
+      "expected": "2500"
+     }
+    ]
+   },
+   "faq": []
+  }
+ ],
+ "facts": [
+  {
+   "fact": "The workshop's vertex shader writes gl_Position from the vertex's position attribute.",
+   "path": "workshops/ws1/shaders/vshader.glsl"
+  }
+ ],
+ "endCheck": [
+  {
+   "form": "explain",
+   "q": "Say in two sentences how 9 floats become pixels.",
+   "expected": "Vertex stage per vertex, then rasterizer, then fragment per pixel."
+  }
+ ],
+ "tieTogether": "You followed one triangle from nine floats to the pixels it covers. Next you can add colour or move it.",
+ "labs": [
+  {
+   "id": "gl-pipeline",
+   "for": "h2",
+   "scenarios": [
+    {
+     "id": "one-triangle",
+     "title": "One triangle",
+     "params": {}
+    }
+   ],
+   "spec": {
+    "id": "gl-pipeline",
+    "title": "Pipeline",
+    "concepts": [
+     "vertex",
+     "raster",
+     "fragment"
+    ],
+    "discovery": "Each stage changes the numbers.",
+    "wrongPicture": "The GPU draws a triangle directly.",
+    "model": {
+     "state": "stage, vertices, pixels",
+     "step": "advance one stage",
+     "params": [
+      {
+       "name": "scale",
+       "type": "number",
+       "default": 1,
+       "range": [
+        0.1,
+        2
+       ],
+       "label": "Scale"
+      }
+     ]
+    },
+    "stages": [
+     "VERTEX",
+     "RASTER",
+     "FRAGMENT"
+    ],
+    "views": [
+     {
+      "id": "verts",
+      "shows": "vertex positions"
+     }
+    ],
+    "toggles": [
+     {
+      "id": "t1",
+      "label": "Identity",
+      "breaks": "scale"
+     }
+    ],
+    "sliders": [
+     {
+      "id": "sc",
+      "label": "Scale",
+      "param": "scale"
+     }
+    ],
+    "chips": [
+     {
+      "id": "one-triangle",
+      "label": "One triangle",
+      "params": {
+       "scale": 1
+      }
+     }
+    ],
+    "gates": [
+     {
+      "id": "g1",
+      "atStage": "RASTER",
+      "prompt": "How many pixels?",
+      "answer": {
+       "kind": "number",
+       "tolerance": 300
+      }
+     }
+    ],
+    "truth": [
+     {
+      "params": {
+       "scale": 1
+      },
+      "at": "RASTER",
+      "expect": {
+       "pixels": 2500
+      }
+     },
+     {
+      "params": {
+       "scale": 0.5
+      },
+      "at": "RASTER",
+      "expect": {
+       "pixels": 625
+      }
+     }
+    ],
+    "nudges": [
+     "Step to RASTER",
+     "Halve the scale"
+    ],
+    "fallback": "Text description of the three stages.",
+    "form": "Placeholder form for the fixture.",
+    "whyNotText": "Dragging a corner shows which pixel centres light up and how the count jumps at the edge, which no sentence can show."
+   }
+  }
+ ],
+ "provenance": {
+  "model": "fixture",
+  "effort": "none",
+  "at": "2026-01-01T00:00:00Z",
+  "inputKey": "fixture",
+  "promptVersion": 8,
+  "kitVersion": 1
+ }
+}

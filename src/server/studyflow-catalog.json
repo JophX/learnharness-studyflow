@@ -1,0 +1,1898 @@
+{
+ "source": "describeActions() of the StudyFlow repo",
+ "count": 186,
+ "actions": [
+  {
+   "name": "add_course_feed",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "canvasUrl",
+    "code",
+    "defaults",
+    "name",
+    "timeeditUrl"
+   ]
+  },
+  {
+   "name": "add_debt",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "debt",
+    "h",
+    "hours",
+    "reason",
+    "skipBanner",
+    "skipSchedule"
+   ]
+  },
+  {
+   "name": "add_task",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "category",
+    "chunkMin",
+    "course",
+    "days",
+    "due",
+    "dueEnd",
+    "dueTime",
+    "due_time",
+    "durationHours",
+    "duration_hours",
+    "endTime",
+    "end_time",
+    "est",
+    "estFromQty",
+    "hours",
+    "kind",
+    "priority",
+    "qtyPerHour",
+    "qtyTotal",
+    "qtyUnit",
+    "skipAutoLink",
+    "skipEngine",
+    "title",
+    "urgent"
+   ]
+  },
+  {
+   "name": "add_timeedit_feed",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "course",
+    "courseTag",
+    "feed",
+    "tag",
+    "url"
+   ]
+  },
+  {
+   "name": "adjust_assignment_hours",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "assignmentId",
+    "delta",
+    "deltaHours",
+    "id"
+   ]
+  },
+  {
+   "name": "anchor_handledning",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "assignmentId",
+    "handledningEventId",
+    "id"
+   ]
+  },
+  {
+   "name": "assign_event_to_container",
+   "aliases": [
+    "assign_event_group"
+   ],
+   "kind": "write",
+   "params": [
+    "containerId",
+    "course",
+    "eventId",
+    "groupId",
+    "id"
+   ]
+  },
+  {
+   "name": "attention_answer",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "answer",
+    "key"
+   ]
+  },
+  {
+   "name": "attention_checkin",
+   "aliases": [],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "attention_restore",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "key",
+    "rec"
+   ]
+  },
+  {
+   "name": "batch_read",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "calls"
+   ]
+  },
+  {
+   "name": "blackout_rebase",
+   "aliases": [
+    "rebase"
+   ],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "book_debt",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "booked",
+    "key"
+   ]
+  },
+  {
+   "name": "catch_up_list",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "catch_up_seen",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "eventId",
+    "id",
+    "kind"
+   ]
+  },
+  {
+   "name": "choose_lecture",
+   "aliases": [
+    "resolve_conflict"
+   ],
+   "kind": "write",
+   "params": [
+    "attended",
+    "choice",
+    "conflict",
+    "course",
+    "date",
+    "key"
+   ]
+  },
+  {
+   "name": "clean_deepwork_tomorrow",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "clean_demo",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "clean_test_session",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "cleanup_duplicates",
+   "aliases": [
+    "dedup"
+   ],
+   "kind": "destructive",
+   "params": []
+  },
+  {
+   "name": "clear_today",
+   "aliases": [
+    "clear_missed_today"
+   ],
+   "kind": "destructive",
+   "params": []
+  },
+  {
+   "name": "complete_assignment",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "assignmentId",
+    "id"
+   ]
+  },
+  {
+   "name": "correct_focus_minutes",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "correctionId",
+    "course",
+    "day",
+    "hours",
+    "id",
+    "minutes",
+    "reason",
+    "requestId",
+    "source"
+   ]
+  },
+  {
+   "name": "course_renames_get",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "create_event",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "category",
+    "course",
+    "courseId",
+    "endTime",
+    "estHours",
+    "hours",
+    "location",
+    "skipEngine",
+    "startTime",
+    "title"
+   ]
+  },
+  {
+   "name": "create_manual",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "dry_run"
+   ]
+  },
+  {
+   "name": "create_test_session",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "customize_lecture",
+   "aliases": [
+    "annotate_lecture"
+   ],
+   "kind": "write",
+   "params": [
+    "course",
+    "courseId",
+    "duration",
+    "eventId",
+    "id",
+    "mins",
+    "prereadMins",
+    "reading",
+    "reset",
+    "scope",
+    "settings",
+    "skipPreread",
+    "skipReview",
+    "task",
+    "taskText",
+    "taskType",
+    "tasks",
+    "type"
+   ]
+  },
+  {
+   "name": "data_epoch",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "defer_session",
+   "aliases": [
+    "defer"
+   ],
+   "kind": "write",
+   "params": [
+    "eventId"
+   ]
+  },
+  {
+   "name": "delete_container",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "confirm",
+    "containerId",
+    "id"
+   ]
+  },
+  {
+   "name": "delete_course",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "course",
+    "courseCode",
+    "courseId",
+    "dryRun"
+   ]
+  },
+  {
+   "name": "delete_declared_satellite",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "kind"
+   ]
+  },
+  {
+   "name": "delete_event",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "eventId",
+    "id"
+   ]
+  },
+  {
+   "name": "delete_task",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "confirm",
+    "id",
+    "keepEvent",
+    "taskId"
+   ]
+  },
+  {
+   "name": "demo_action",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "act",
+    "id",
+    "scenario",
+    "sid",
+    "type"
+   ]
+  },
+  {
+   "name": "demo_canvas",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "demo_clean",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "demo_stage",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "id",
+    "scenario",
+    "sid"
+   ]
+  },
+  {
+   "name": "demo_status",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "describe_actions",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "dismiss_debt",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "key"
+   ]
+  },
+  {
+   "name": "do_now",
+   "aliases": [
+    "now"
+   ],
+   "kind": "read",
+   "params": [
+    "eventId",
+    "skipLock"
+   ]
+  },
+  {
+   "name": "do_today",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "clear",
+    "days",
+    "days_back",
+    "endDateMs",
+    "nowMs",
+    "rangeDays",
+    "startDateMs",
+    "targetDateMs",
+    "taskId"
+   ]
+  },
+  {
+   "name": "draft_extension",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "course",
+    "hours"
+   ]
+  },
+  {
+   "name": "edit_block",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "description",
+    "eventId",
+    "id",
+    "title"
+   ]
+  },
+  {
+   "name": "exam_answer",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "answer",
+    "taskId"
+   ]
+  },
+  {
+   "name": "explain_plan",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "blockId",
+    "blocks",
+    "capacityVector",
+    "tasks"
+   ]
+  },
+  {
+   "name": "focus_experiment",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "label",
+    "lever",
+    "op"
+   ]
+  },
+  {
+   "name": "force_refresh_cockpit",
+   "aliases": [
+    "refresh_cockpit"
+   ],
+   "kind": "write",
+   "params": [
+    "days",
+    "days_back",
+    "endDateMs",
+    "nowMs",
+    "rangeDays",
+    "startDateMs",
+    "targetDateMs"
+   ]
+  },
+  {
+   "name": "generate_dashboard",
+   "aliases": [],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "get_attention",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_catch_up",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_cockpit_state",
+   "aliases": [
+    "cockpit_state"
+   ],
+   "kind": "read",
+   "params": [
+    "days",
+    "days_back",
+    "endDateMs",
+    "nowMs",
+    "rangeDays",
+    "startDateMs",
+    "targetDateMs"
+   ]
+  },
+  {
+   "name": "get_containers",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_course_policies",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_course_policy",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "course",
+    "courseCode",
+    "courseId"
+   ]
+  },
+  {
+   "name": "get_course_tokens",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "course",
+    "courseId"
+   ]
+  },
+  {
+   "name": "get_courses",
+   "aliases": [
+    "courses"
+   ],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_decision_log",
+   "aliases": [
+    "decision_log"
+   ],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_event_types",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_focus_report",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "days"
+   ]
+  },
+  {
+   "name": "get_homework_list",
+   "aliases": [
+    "homework_list"
+   ],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_item_kind",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "title"
+   ]
+  },
+  {
+   "name": "get_lectures",
+   "aliases": [
+    "lectures"
+   ],
+   "kind": "read",
+   "params": [
+    "days"
+   ]
+  },
+  {
+   "name": "get_ops_health",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_passport_history",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "courseId"
+   ]
+  },
+  {
+   "name": "get_passports",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "courseId"
+   ]
+  },
+  {
+   "name": "get_pending_overlaps",
+   "aliases": [
+    "pending_overlaps"
+   ],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_progress",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "days"
+   ]
+  },
+  {
+   "name": "get_system_settings",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "get_timeedit_feeds",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "grant_override",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "assignmentId",
+    "id"
+   ]
+  },
+  {
+   "name": "harness_metrics",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "course",
+    "courseId"
+   ]
+  },
+  {
+   "name": "harness_sync",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "apply",
+    "course",
+    "courseId",
+    "create",
+    "items",
+    "lectures",
+    "metrics",
+    "minutes",
+    "requestId",
+    "routines",
+    "syncId"
+   ]
+  },
+  {
+   "name": "healthcheck",
+   "aliases": [
+    "health_check"
+   ],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "inspect_blocks",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "inspect_calendar_events",
+   "aliases": [
+    "find_events"
+   ],
+   "kind": "read",
+   "params": [
+    "from",
+    "to"
+   ]
+  },
+  {
+   "name": "inspect_satellites",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "inspect_tasks",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "course",
+    "ids"
+   ]
+  },
+  {
+   "name": "inspect_tomorrow",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "inspect_uid_map",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "course"
+   ]
+  },
+  {
+   "name": "inspect_week",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "days",
+    "days_ahead",
+    "days_back"
+   ]
+  },
+  {
+   "name": "install_triggers",
+   "aliases": [
+    "setup_triggers"
+   ],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "integrity_scan",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "dryRun",
+    "purge"
+   ]
+  },
+  {
+   "name": "keep_momentum",
+   "aliases": [
+    "momentum"
+   ],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "lean_in",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "clear",
+    "days",
+    "days_back",
+    "endDateMs",
+    "nowMs",
+    "rangeDays",
+    "startDateMs",
+    "targetDateMs",
+    "taskId",
+    "until",
+    "untilMs"
+   ]
+  },
+  {
+   "name": "link_course_code",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "code",
+    "course"
+   ]
+  },
+  {
+   "name": "list_legacy_placeholders",
+   "aliases": [],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "list_triage",
+   "aliases": [],
+   "kind": "read",
+   "params": [
+    "status"
+   ]
+  },
+  {
+   "name": "log_focus_session",
+   "aliases": [
+    "log_pomodoro"
+   ],
+   "kind": "write",
+   "params": [
+    "atMs",
+    "band",
+    "blockId",
+    "course",
+    "eventId",
+    "minutes",
+    "requestId",
+    "taskId"
+   ]
+  },
+  {
+   "name": "mark_lecture",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "eventId",
+    "minutes",
+    "status",
+    "title"
+   ]
+  },
+  {
+   "name": "migration_status",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "missed_lecture_seen",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "eventId",
+    "id",
+    "kind"
+   ]
+  },
+  {
+   "name": "missed_lectures_get",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "moment_choose",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "a",
+    "b",
+    "go"
+   ]
+  },
+  {
+   "name": "move_block",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "endMs",
+    "eventId",
+    "id",
+    "startMs"
+   ]
+  },
+  {
+   "name": "nuke_scheduling_state",
+   "aliases": [
+    "nuke",
+    "purge_study_blocks",
+    "wipe_state"
+   ],
+   "kind": "destructive",
+   "params": [
+    "wipeAll",
+    "wipeCourses",
+    "wipeExams",
+    "wipeFeeds",
+    "wipeLectures",
+    "wipeTasks"
+   ]
+  },
+  {
+   "name": "passport_add_node",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "attemptDate",
+    "courseId",
+    "dryRun",
+    "dueBy",
+    "estimateHours",
+    "kind",
+    "name",
+    "parentId",
+    "requestId",
+    "required"
+   ]
+  },
+  {
+   "name": "passport_apply_patch",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "courseId",
+    "dryRun",
+    "patch",
+    "requestId"
+   ]
+  },
+  {
+   "name": "passport_attendance",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "answer",
+    "courseId",
+    "dryRun",
+    "hours",
+    "nodeId",
+    "requestId"
+   ]
+  },
+  {
+   "name": "passport_create",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "courseId",
+    "dryRun",
+    "enrolled",
+    "hp",
+    "name",
+    "payload",
+    "periodEnd",
+    "requirements"
+   ]
+  },
+  {
+   "name": "passport_delete",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "confirm",
+    "courseId"
+   ]
+  },
+  {
+   "name": "passport_edit_node",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "fields",
+    "nodeId",
+    "requestId"
+   ]
+  },
+  {
+   "name": "passport_link_task",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "courseId",
+    "nodeId",
+    "requestId",
+    "taskId"
+   ]
+  },
+  {
+   "name": "passport_log_focus",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "minutes",
+    "nodeId",
+    "requestId"
+   ]
+  },
+  {
+   "name": "passport_plan_node",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "courseId",
+    "nodeId",
+    "skipEngine"
+   ]
+  },
+  {
+   "name": "passport_record_step",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "at",
+    "attempt",
+    "clear",
+    "courseId",
+    "dryRun",
+    "nodeId",
+    "requestId",
+    "step"
+   ]
+  },
+  {
+   "name": "passport_remove_node",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "confirm",
+    "courseId",
+    "dryRun",
+    "nodeId",
+    "requestId"
+   ]
+  },
+  {
+   "name": "passport_restore",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "courseId",
+    "expectRev",
+    "restore"
+   ]
+  },
+  {
+   "name": "passport_revert",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "confirm",
+    "courseId",
+    "rev"
+   ]
+  },
+  {
+   "name": "passport_skip_attempt",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "attempt",
+    "courseId",
+    "nodeId",
+    "requestId",
+    "toDate"
+   ]
+  },
+  {
+   "name": "passport_split_twin",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "nodeId",
+    "requestId",
+    "taskId"
+   ]
+  },
+  {
+   "name": "pause_today",
+   "aliases": [
+    "pause"
+   ],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "pipeline",
+   "aliases": [],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "polish_calendar",
+   "aliases": [
+    "sync_today"
+   ],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "post_lecture",
+   "aliases": [
+    "review_sweep"
+   ],
+   "kind": "write",
+   "params": [
+    "lookaheadMinutes",
+    "lookbackMinutes",
+    "now"
+   ]
+  },
+  {
+   "name": "preview_exam_allocation",
+   "aliases": [
+    "explain_exam_allocation"
+   ],
+   "kind": "read",
+   "params": [
+    "course",
+    "dueTime",
+    "due_time",
+    "est",
+    "eventId",
+    "hours",
+    "title"
+   ]
+  },
+  {
+   "name": "prune_state",
+   "aliases": [],
+   "kind": "destructive",
+   "params": []
+  },
+  {
+   "name": "purge_legacy_placeholders",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "confirm",
+    "confirmed"
+   ]
+  },
+  {
+   "name": "push_session",
+   "aliases": [
+    "push"
+   ],
+   "kind": "write",
+   "params": [
+    "eventId",
+    "id",
+    "nowMs",
+    "sessionId"
+   ]
+  },
+  {
+   "name": "queue_handledning_question",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "assignmentId",
+    "course",
+    "eventId",
+    "question",
+    "taskId"
+   ]
+  },
+  {
+   "name": "rebalance",
+   "aliases": [
+    "rebalance_schedule"
+   ],
+   "kind": "write",
+   "params": [
+    "cockpitRefreshedByCaller",
+    "compact",
+    "deadlineMs",
+    "dryRun",
+    "examsSynced",
+    "lockHeld",
+    "skipWorkGraph",
+    "targetCourse",
+    "trace",
+    "yieldToWriters"
+   ]
+  },
+  {
+   "name": "reconcile_work_graph",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "dryRun"
+   ]
+  },
+  {
+   "name": "reflect",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "eventId",
+    "mins",
+    "status",
+    "type"
+   ]
+  },
+  {
+   "name": "reflect_session",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "completed",
+    "course",
+    "eventId",
+    "id",
+    "nowMs",
+    "reflection",
+    "sessionId",
+    "status",
+    "taskId",
+    "title"
+   ]
+  },
+  {
+   "name": "refresh_exam_questions",
+   "aliases": [],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "register_course",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "alias",
+    "code",
+    "courseCode",
+    "name"
+   ]
+  },
+  {
+   "name": "release_block",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "eventId",
+    "id"
+   ]
+  },
+  {
+   "name": "release_cleared_slots",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "all",
+    "days",
+    "days_back",
+    "endDateMs",
+    "key",
+    "nowMs",
+    "rangeDays",
+    "startDateMs",
+    "targetDateMs"
+   ]
+  },
+  {
+   "name": "remove_timeedit_feed",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "course",
+    "courseTag",
+    "tag"
+   ]
+  },
+  {
+   "name": "rename_course",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "courseCode",
+    "courseId",
+    "dryRun",
+    "name"
+   ]
+  },
+  {
+   "name": "repair_integrity",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "dryRun",
+    "purge"
+   ]
+  },
+  {
+   "name": "repay_debt",
+   "aliases": [
+    "log_study",
+    "offline_study"
+   ],
+   "kind": "write",
+   "params": [
+    "course",
+    "h",
+    "hours"
+   ]
+  },
+  {
+   "name": "rerun_pipeline_with_debt",
+   "aliases": [
+    "repack_schedule"
+   ],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "reset_course_policy",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "course",
+    "courseCode",
+    "courseId"
+   ]
+  },
+  {
+   "name": "resolve_event_scope_chain",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "courseId",
+    "eventId",
+    "id",
+    "summary",
+    "title"
+   ]
+  },
+  {
+   "name": "resolve_handledning",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "eventId"
+   ]
+  },
+  {
+   "name": "resolve_triage",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "action",
+    "backupDigest",
+    "choice",
+    "decision",
+    "dryRun",
+    "fingerprint",
+    "kindId"
+   ]
+  },
+  {
+   "name": "restore_debt",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "key",
+    "record"
+   ]
+  },
+  {
+   "name": "restore_session",
+   "aliases": [
+    "restore"
+   ],
+   "kind": "write",
+   "params": [
+    "eventId",
+    "id",
+    "nowMs",
+    "sessionId"
+   ]
+  },
+  {
+   "name": "restore_task",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "id",
+    "taskId"
+   ]
+  },
+  {
+   "name": "restore_today_lecture",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course"
+   ]
+  },
+  {
+   "name": "resume_today",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "routine_set",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "cadence",
+    "day",
+    "dryRun",
+    "id",
+    "kind",
+    "minutes",
+    "preferredTime"
+   ]
+  },
+  {
+   "name": "routines_get",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "run_migrations",
+   "aliases": [],
+   "kind": "destructive",
+   "params": [
+    "backupDigest",
+    "dryRun"
+   ]
+  },
+  {
+   "name": "sanitize_calendar",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "blockId",
+    "blocks",
+    "canvasUrl",
+    "capacityVector",
+    "code",
+    "course",
+    "defaults",
+    "dry_run",
+    "eventId",
+    "id",
+    "keywords",
+    "kind",
+    "minutes",
+    "name",
+    "order",
+    "policies",
+    "removed",
+    "reset",
+    "rules",
+    "satellite",
+    "setAsDefault",
+    "status",
+    "tasks",
+    "timeeditUrl",
+    "title"
+   ]
+  },
+  {
+   "name": "save_container",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "containerId",
+    "id",
+    "name",
+    "rules"
+   ]
+  },
+  {
+   "name": "save_declared_satellite",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "satellite"
+   ]
+  },
+  {
+   "name": "save_event_type",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "id",
+    "keywords",
+    "name",
+    "order",
+    "removed",
+    "reset",
+    "rules",
+    "setAsDefault"
+   ]
+  },
+  {
+   "name": "save_system_settings",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "policies",
+    "reset"
+   ]
+  },
+  {
+   "name": "schedule_dry_run",
+   "aliases": [],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "schedule_lecture_exercise",
+   "aliases": [
+    "schedule_exercise"
+   ],
+   "kind": "write",
+   "params": [
+    "dueMode",
+    "dueTime",
+    "durationMins",
+    "eventId",
+    "hours",
+    "taskText",
+    "title"
+   ]
+  },
+  {
+   "name": "schedule_run",
+   "aliases": [],
+   "kind": "write",
+   "params": []
+  },
+  {
+   "name": "seed_course_tokens",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "dryRun",
+    "force"
+   ]
+  },
+  {
+   "name": "set_canvas_url",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "feed",
+    "url"
+   ]
+  },
+  {
+   "name": "set_course_tokens",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "course",
+    "courseId",
+    "tokens"
+   ]
+  },
+  {
+   "name": "set_energy",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "energyScore",
+    "score"
+   ]
+  },
+  {
+   "name": "set_item_kind",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "confirm",
+    "eventId",
+    "kindId",
+    "restore",
+    "restoreTaskIds",
+    "title"
+   ]
+  },
+  {
+   "name": "sim_arm_wipe",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_clock",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "hours",
+    "mins",
+    "op",
+    "time"
+   ]
+  },
+  {
+   "name": "sim_compact",
+   "aliases": [
+    "compact"
+   ],
+   "kind": "admin",
+   "params": [
+    "day"
+   ]
+  },
+  {
+   "name": "sim_diff",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_pipeline",
+   "aliases": [
+    "sim_morning"
+   ],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_rebase",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_reset",
+   "aliases": [
+    "sim_wipe_clean",
+    "reset_sandbox"
+   ],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_snapshot",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_stage",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "phase"
+   ]
+  },
+  {
+   "name": "sim_state",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_sweep",
+   "aliases": [
+    "sim_review_sweep"
+   ],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_triage",
+   "aliases": [],
+   "kind": "admin",
+   "params": []
+  },
+  {
+   "name": "sim_wipe",
+   "aliases": [],
+   "kind": "admin",
+   "params": [
+    "token"
+   ]
+  },
+  {
+   "name": "skip_task",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "days",
+    "days_back",
+    "endDateMs",
+    "nowMs",
+    "rangeDays",
+    "restore",
+    "startDateMs",
+    "targetDateMs",
+    "taskId"
+   ]
+  },
+  {
+   "name": "status",
+   "aliases": [
+    "health",
+    "telemetry"
+   ],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "study_now_clear",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "source"
+   ]
+  },
+  {
+   "name": "study_now_get",
+   "aliases": [],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "study_now_set",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "blockId",
+    "course",
+    "label",
+    "source",
+    "startedMs",
+    "taskId"
+   ]
+  },
+  {
+   "name": "sync_canvas",
+   "aliases": [
+    "canvas_sync"
+   ],
+   "kind": "write",
+   "params": [
+    "feed",
+    "url"
+   ]
+  },
+  {
+   "name": "sync_course",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "code",
+    "course"
+   ]
+  },
+  {
+   "name": "sync_timeedit",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "courseCode",
+    "courseId",
+    "courseTag",
+    "days",
+    "triggerUid",
+    "url"
+   ]
+  },
+  {
+   "name": "triggers",
+   "aliases": [
+    "inspect_triggers"
+   ],
+   "kind": "read",
+   "params": []
+  },
+  {
+   "name": "update_course_policy",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "alias",
+    "color",
+    "course",
+    "courseCode",
+    "courseId",
+    "hasPreread",
+    "hasReview",
+    "lectureMode",
+    "notes",
+    "priority",
+    "timeEditUrl",
+    "unset"
+   ]
+  },
+  {
+   "name": "update_system_settings",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "settings"
+   ]
+  },
+  {
+   "name": "update_task",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "assignmentId",
+    "chunkMin",
+    "clearDue",
+    "completed",
+    "completedChunks",
+    "deltaHours",
+    "dueAtMs",
+    "estFromQty",
+    "estHours",
+    "id",
+    "load",
+    "paceF",
+    "priority",
+    "qtyDelta",
+    "qtyDone",
+    "qtyPerHour",
+    "qtyTotal",
+    "qtyUnit",
+    "taskId",
+    "urgent",
+    "workKind"
+   ]
+  },
+  {
+   "name": "work_now",
+   "aliases": [],
+   "kind": "write",
+   "params": [
+    "course",
+    "minutes",
+    "skipLock",
+    "taskId",
+    "title"
+   ]
+  }
+ ]
+}

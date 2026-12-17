@@ -104,7 +104,8 @@ export function ClaudeCodeInstallationStatus() {
 			<Toggle label="Claude Code" checked={enabled} disabled={!loaded || saving} onChange={(next) => void save(next)} />
 		</div>
 		{error && <p role="alert" className="text-xs text-red-400">{error}</p>}
-		{enabled && <>
+		{enabled && <p data-testid="claude-code-summary" className="text-xs text-muted-foreground">{busy ? "Checking…" : status?.state === "meets-minimum" ? "Installed and ready." : status?.state === "not-found" ? "Not installed yet. Install it in your terminal." : status?.state === "update-required" ? "Needs an update." : "Could not check."}</p>}
+		{enabled && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer hover:text-foreground">Advanced</summary><div className="mt-2 space-y-2">
 			<div className="flex flex-wrap items-center gap-3">
 				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : claudeCodeStatusLabel(status)}</span>
 				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again">Check again</Button>
@@ -112,6 +113,6 @@ export function ClaudeCodeInstallationStatus() {
 			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and authenticate Claude Code in your terminal, then select a Claude Code model here.</strong> LearnHarness starts it when needed—no background process required.</p>
 			<p className="text-xs leading-relaxed text-muted-foreground">Checks installation/version only—not authentication, model access, or quota. Claude Code controls billing. Requires v{CLAUDE_CODE_MINIMUM_VERSION}+. <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
 			<p className="text-xs leading-relaxed text-muted-foreground">Verify AI claims independently—they may be inaccurate, incomplete, misleading, or outdated.</p>
-		</>}
+		</div></details>}
 	</div>;
 }

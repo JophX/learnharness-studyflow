@@ -1,0 +1,13 @@
+  <div class="q"><b class="dn">D5</b> The natural mix won 65 of 100. What is the lower end of its 95% Wilson interval? Three decimals.</div>
+  <div class="ansrow" data-check="0.553" data-tol="0.002"></div>
+  <details class="reveal"><summary>Hint</summary><div class="rv"><span class="tex">z^2 = 3.8416</span>, so <span class="tex">z^2/n = 0.038416</span>. Work out the centre and the half-width separately, then divide both by <span class="tex">1 + z^2/n</span>.</div>
+    <details class="reveal deep"><summary>Worked solution</summary><div class="rv">Centre: <span class="tex">0.65 + 0.019208 = 0.669208</span>. Half-width:<div class="texd">\begin{aligned}&amp;1.96\sqrt{0.65 \cdot 0.35/100 + 3.8416/40000}\\ &amp;\quad = 1.96\sqrt{0.00237104} \approx 0.095439\end{aligned}</div>Divided by 1.038416: centre 0.64446, half-width 0.09191. Interval: <b>0.553</b> to 0.736. The centre, 0.644, is pulled a little towards 0.5: Wilson trusts 0.65 a little less than the raw count does.</div></details>
+  </details>
+</div>
+<div class="drill" data-id="m2d7">
+  <div class="q"><b class="dn">D7</b> You test every pair of five plans for a difference, each test at <span class="tex">\alpha = 0.05</span>. Suppose the five are in truth equally good, and treat the tests as independent. What is the chance that at least one test reports a difference? Three decimals.</div>
+  <div class="ansrow" data-check="0.401" data-tol="0.003"></div>
+  <details class="reveal"><summary>Hint</summary><div class="rv">Count the pairs, <span class="tex">\binom{5}{2}</span>. The chance that none of them fires is <span class="tex">0.95</span> to that power.</div>
+    <details class="reveal deep"><summary>Worked solution</summary><div class="rv">10 pairs. <span class="tex">1 - 0.95^{10} = 1 - 0.599 =</span> <b>0.401</b>. Two times in five you would "discover" a difference that is not there. The tests are not really independent (they share plans), but the size of the problem is right. Bonferroni's fix: test each pair at <span class="tex">0.05/10 = 0.005</span>. The better fix: decide before you look which one comparison you care about.</div></details>
+  </details>
+</div>

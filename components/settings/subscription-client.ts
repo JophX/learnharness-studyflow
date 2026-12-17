@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { dedupedFetch } from "@/lib/dedupe-fetch";
 import type { ChatGPTControlBridge, ChatGPTStatus, NativeSubscriptionControlBridge, NativeSubscriptionProviderId, NativeSubscriptionStatus } from "@/src/core";
 import { useNotifyHub, type createNotifyHub } from "@/components/server-events";
 
@@ -10,7 +11,7 @@ const PATH = "/api/subscriptions";
 const headers = { "Content-Type": "application/json", "x-learnharness-subscriptions": "1" };
 
 async function status() {
-	const response = await fetch(PATH, { headers, cache: "no-store" });
+	const response = await dedupedFetch(PATH, { headers, cache: "no-store" });
 	if (!response.ok) throw new Error("Subscription status is unavailable.");
 	return response.json() as Promise<{ chatgpt: ChatGPTStatus; native: NativeSubscriptionStatus[] }>;
 }

@@ -30,11 +30,11 @@ after(() => {
 	fs.rmSync(TMP_DATA, { recursive: true, force: true });
 });
 
-function post(): Promise<Response> {
+function post(extra: Record<string, unknown> = {}): Promise<Response> {
 	return POST(new Request("http://test/api/chats", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ title: "teach me the chain rule" }),
+		body: JSON.stringify({ title: "teach me the chain rule", ...extra }),
 	}));
 }
 
@@ -104,5 +104,40 @@ describe("POST /api/chats — the birth stamp", () => {
 		assert.ok(firstRecord && secondRecord);
 		assert.equal(firstRecord.settings?.model?.id, "z-ai/glm-5.3-flash");
 		assert.equal(secondRecord.settings?.model?.id, "gpt-6-luna");
+	});
+});
+
+describe("POST /api/chats - model roles (M07)", () => {
+	const cliRecord = (agent?: object) => ({ version: 1 as const, models: { strong: { model: { provider: "claude-code", id: "sonnet" }, thinkingLevel: "low" as const } }, ...(agent ? { agent } : {}) });
+	it("a planner session is stamped opus/max", async () => {
+		writeSettings(cliRecord());
+		const { id } = (await (await post({ planner: true })).json()) as { id: string };
+		assert.deepEqual(chatStore.getChat(id)!.settings, { model: { provider: "claude-code", id: "opus" }, thinkingLevel: "max" });
+	});
+	it("an ordinary session keeps the teacher role (sonnet/medium)", async () => {
+		writeSettings(cliRecord());
+		const { id } = (await (await post()).json()) as { id: string };
+		assert.deepEqual(chatStore.getChat(id)!.settings, { model: { provider: "claude-code", id: "sonnet" }, thinkingLevel: "medium" });
+	});
+	it("a quick question session uses the ask role", async () => {
+		writeSettings(cliRecord({ sessionRoles: { ask: { thinkingLevel: "low" } } }));
+		const { id } = (await (await post({ purpose: "ask" })).json()) as { id: string };
+		assert.equal(chatStore.getChat(id)!.settings?.thinkingLevel, "low");
+	});
+	it("a changed role in settings is used by the next session", async () => {
+		writeSettings(cliRecord({ sessionRoles: { planner: { thinkingLevel: "xhigh" } } }));
+		const { id } = (await (await post({ planner: true })).json()) as { id: string };
+		assert.equal(chatStore.getChat(id)!.settings?.thinkingLevel, "xhigh");
+	});
+});
+
+// Guard (7 Nov): "Teach me this" showed its generated paragraph as the learner's own words. A button-started session is
+// marked, so the view shows the short title instead; a typed question is not.
+describe("POST /api/chats — a button-started session is marked as an opening", () => {
+	it("marks a session whose first message a button wrote (title differs from its short label), not a typed one", async () => {
+		const button = (await (await post({ title: "Teach me \"cache\" from my own course material…", displayTitle: "Concept: cache" })).json()) as { id: string };
+		assert.equal(chatStore.getChat(button.id)?.opening, true);
+		const typed = (await (await post()).json()) as { id: string };
+		assert.equal(chatStore.getChat(typed.id)?.opening, undefined);
 	});
 });

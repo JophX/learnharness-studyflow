@@ -8,6 +8,7 @@ import { formatTokens } from "@/components/usage-format";
 import { Hint } from "@/components/ui/hint";
 import { timeAgo } from "@/components/sidebar";
 import { resolveSettings } from "@/src/core";
+import { dedupedFetch } from "@/lib/dedupe-fetch";
 
 /**
  * The extraction-coverage surfaces (extraction-UX redesign, owner-locked
@@ -69,7 +70,7 @@ export interface GraphRead {
  *  raw settings delta to the factory-true graph section. */
 export async function fetchGraphRead(): Promise<GraphRead | null> {
 	try {
-		const res = await fetch("/api/settings");
+		const res = await dedupedFetch("/api/settings", { shareMs: 0 });
 		if (!res.ok) return null;
 		const body = (await res.json()) as { settings?: Parameters<typeof resolveSettings>[0] };
 		const graph = resolveSettings(body.settings ?? null).graph;

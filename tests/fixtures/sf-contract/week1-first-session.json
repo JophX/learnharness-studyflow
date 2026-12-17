@@ -1,0 +1,48 @@
+{
+ "setup": {
+  "courseId": "MATRIS",
+  "requirements": [
+   {
+    "name": "Module 4",
+    "kind": "assignment",
+    "hours": 4,
+    "ref": "hx:matris:m4"
+   },
+   {
+    "name": "Module 5",
+    "kind": "assignment",
+    "hours": 4,
+    "ref": "hx:matris:m5"
+   }
+  ]
+ },
+ "harness_sync": {
+  "course": "MATRIS",
+  "syncId": "hx-w1s1",
+  "items": [
+   {
+    "ref": "hx:matris:m4",
+    "state": "in_progress",
+    "fraction": 0.5
+   }
+  ],
+  "minutes": [
+   {
+    "course": "MATRIS",
+    "blockId": "SESS:w1s1",
+    "minutes": 40
+   }
+  ],
+  "metrics": {
+   "windowDays": 21,
+   "earnedMin": 20,
+   "studiedMin": 40,
+   "cpi": 0.5,
+   "etcHours": 0.7,
+   "readiness": {
+    "now": 0.3,
+    "atExam": 0.3
+   }
+  }
+ }
+}

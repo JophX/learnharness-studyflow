@@ -59,20 +59,22 @@ export function KeyboardShortcuts() {
 
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
-			// ── Tab is dead (owner, 2026-09-17): preventDefault even when
-			// nothing is bound to it — browser tab-focus is abandoned, and
-			// the default action runs after dispatch, so suppressing it here
-			// works from any focus.
+			// ── Tab (owner, 2026-09-17, revised for F-A-13): the default action runs after
+			// dispatch, so a surface that claims the key can suppress it here.
 			if (e.key === "Tab") {
-				e.preventDefault();
-				if (e.shiftKey) window.dispatchEvent(new CustomEvent("lh:kbd-cycle-thinking"));
+				// F-A-13 (C14): Tab is ours only where a surface claims it. Each listener sets
+				// detail.handled; an unclaimed Tab keeps the browser's own focus move, so
+				// keyboard users can reach every control.
+				const detail = { handled: false };
+				if (e.shiftKey) window.dispatchEvent(new CustomEvent("lh:kbd-cycle-thinking", { detail }));
 				// Plain Tab cycles the active surface's text fields (owner,
 				// keyboard round 2026-10-06) — forward-only, wrapping; each
 				// composer-bearing page answers with its own chain. The quiz
 				// dock's rows↔thinking claim stops propagation at document
 				// level, so a claimed Tab never reaches this dispatch.
 				else if (!e.metaKey && !e.ctrlKey && !e.altKey)
-					window.dispatchEvent(new CustomEvent("lh:kbd-cycle-fields"));
+					window.dispatchEvent(new CustomEvent("lh:kbd-cycle-fields", { detail }));
+				if (detail.handled) e.preventDefault();
 				return;
 			}
 
@@ -124,8 +126,8 @@ export function KeyboardShortcuts() {
 					// gone — /settings redirects to the draft shell.
 					handlersRef.current.openSettings();
 					break;
-				case "jump-graph":
-					handlersRef.current.router.push("/");
+				case "jump-concepts":
+					handlersRef.current.router.push("/concepts");
 					break;
 				case "cheat-sheet":
 					handlersRef.current.setCheatOpen(true);
@@ -178,7 +180,7 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 					if (actions.length === 0) return null;
 					return (
 						<div key={scope} className="mb-4">
-							<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
+							<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground">
 								{scopeLabels[scope]}
 							</div>
 							<div className="flex flex-col gap-1">

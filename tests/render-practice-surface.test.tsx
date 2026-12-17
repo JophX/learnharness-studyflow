@@ -18,7 +18,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "node:test";
 
 import { PracticeDock } from "../components/practice-dock.tsx";
-import { ConcludeCard, ProblemCard, ThinkingCard } from "../components/practice-cards.tsx";
+import { ConcludeCard, ProblemCard, problemCardHidden, ThinkingCard } from "../components/practice-cards.tsx";
 import { GraphContextCard } from "../components/graph-context-card.tsx";
 import { newGraphContextMessage } from "../src/core/native-messages.ts";
 import { projectView } from "../src/core/view.ts";
@@ -98,7 +98,7 @@ describe("the practice transcript cards", () => {
 		assert.match(html, /Prove the parity claim\./);
 		assert.doesNotMatch(html, /Pair them\./, "the commitment stays hidden");
 		// No chevron, no collapsed bar (owner round, 2026-10-05).
-		assert.doesNotMatch(html, /lucide-chevron|<button/, "nothing collapsible");
+		assert.doesNotMatch(html.replace(/<div class="relative inline-flex[\s\S]*?<\/div>/, ""), /lucide-chevron|<button/, "nothing collapsible (the read-aloud control aside)");
 	});
 
 	it("ConcludeCard: the SOLUTION is the hero (the pose's modelSolution via part.reveal); the verdict rides below, low-key", () => {
@@ -112,17 +112,17 @@ describe("the practice transcript cards", () => {
 			/>,
 		);
 		assert.match(html, /data-testid="conclude-card"/);
-		assert.match(html, /Solved with hints/);
+		assert.match(html, /Solved with help/);
 		assert.match(html, /Pair them; each pair is even\./, "the committed solution, verbatim");
-		assert.match(html, /Concluded/); // the plain eyebrow (owner round 3)
+		assert.doesNotMatch(html, /Concluded|Metadata|Surrendered|hints</i, "no internal labels");
 		assert.match(html, /Solved/); // the outcome rides the quiz chip
-		assert.match(html, /Model solution/); // the labeled hero after the divider
-		assert.ok(html.indexOf("Solved") < html.indexOf("Model solution"), "chip at the top");
+		assert.match(html, /Solution/); // the labeled hero after the divider
+		assert.ok(html.indexOf("Solved") < html.indexOf("Solution<"), "chip at the top");
 		assert.match(html, /The pairing came after R2\./);
 		// VERDICT FIRST (owner round 3): verdict under the heading row, then
 		// the divider, then the labeled model solution.
 		assert.ok(html.indexOf("The pairing came after R2.") < html.indexOf("Pair them; each pair is even."));
-		assert.doesNotMatch(html, /<button/, "nothing collapsible");
+		assert.doesNotMatch(html.replace(/<div class="relative inline-flex[\s\S]*?<\/div>/, ""), /<button/, "nothing collapsible (the read-aloud control aside)");
 	});
 
 	it("ConcludeCard: legacy records fall back to their own solutionReveal", () => {
@@ -137,35 +137,19 @@ describe("the practice transcript cards", () => {
 		assert.match(html, /Pair them; each pair is even\./);
 	});
 
-	it("ConcludeCard: THE METADATA POPOVER (owner round 17 refinement) — quiet trigger at the bottom, box hidden until clicked", () => {
+	it("ConcludeCard: no internal metadata is offered to the learner", () => {
 		const html = renderToStaticMarkup(
 			<ConcludeCard
 				part={part({
 					type: "tool-conclude",
-					input: { outcome: "solvedWithHints", verdict: "v", rung: "R2", missClass: "cue", retest: true },
+					input: { outcome: "surrendered", verdict: "v", rung: "R2", missClass: "cue", retest: true },
 					problemInput: { mode: "discrimination", target: ["n_abc"] },
 					reveal: "The solution.",
 				})}
 			/>,
 		);
-		assert.ok(html.includes('data-testid="metadata-toggle"'), "the trigger row");
-		assert.match(html, /Metadata/, "the label (CSS renders it mono-caps)");
-		assert.ok(!html.includes('data-testid="metadata-box"'), "the info box is CLOSED until clicked — no rows in the markup");
-		assert.ok(!html.includes("border-t \"/>"), "no separate divider — the trigger just sits at the bottom");
-		// The open face (info-box rows at the model solution's 15px) is a
-		// client useState fold — static render cannot click; the rows' data
-		// shape is pinned by the view-join test in practice-record.
-	});
-
-	it("ConcludeCard: no metadata trigger when the calls filled nothing beyond the visible card", () => {
-		const html = renderToStaticMarkup(
-			<ConcludeCard part={part({ type: "tool-conclude", input: { outcome: "dismissed" } })} />,
-		);
-		assert.ok(!html.includes("metadata-"), "the dismissal line carries no trigger");
-		const legacy = renderToStaticMarkup(
-			<ConcludeCard part={part({ type: "tool-conclude", input: { outcome: "solved" }, reveal: "s" })} />,
-		);
-		assert.ok(!legacy.includes("metadata-"), "empty problemInput + bare outcome: nothing to reveal");
+		assert.match(html, /Shown the answer/);
+		assert.doesNotMatch(html, /metadata|Metadata|Miss class|Hint rung|Retest|SURRENDERED|Surrendered/);
 	});
 
 	it("ConcludeCard: the dismissal synthesis is one muted line — no reveal card", () => {
@@ -260,5 +244,13 @@ describe("GraphContextCard", () => {
 			[{ id: "n1", name: "A", statement: "S." }], [],
 		) as unknown as LhMessage]);
 		assert.equal((view[0]!.parts[0] as { type: string }).type, "data-graph-context");
+	});
+});
+
+describe("the active problem shows once", () => {
+	it("the transcript card is hidden only for the active problem (the dock owns it, as with a pending quiz)", () => {
+		assert.equal(problemCardHidden("call_1", { toolCallId: "call_1" }), true);
+		assert.equal(problemCardHidden("call_0", { toolCallId: "call_1" }), false);
+		assert.equal(problemCardHidden("call_1", null), false);
 	});
 });

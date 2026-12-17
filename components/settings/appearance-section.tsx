@@ -7,9 +7,8 @@
  * variables move IMMEDIATELY (the section's whole point — it must DO
  * something). Hex inputs commit on blur/Enter; the background derives the
  * raised/accent/edge palette in code (components/settings/appearance.tsx).
- * Mode is dark-only this wave: control rendered DISABLED with a note — the
- * light palette is the design wave's work, and a lying control is worse
- * than an honest disabled one.
+ * There is no Mode row: the app is dark-only, and a control that cannot be
+ * used is not shown (F-A-08).
  *
  * Graph graying (owner, 2026-09-20) follows the graph viewer's render-panel
  * convention: the whole row dims when a parent is off (stored values
@@ -41,7 +40,7 @@ import { MenuShell } from "@/components/menu-shell";
 import { Hint } from "@/components/ui/hint";
 import { useAppearance } from "./appearance.tsx";
 import { FontMenuList } from "./model-menu";
-import { CommitInput, SettingsMenuTrigger, SettingsRow, ThinSelect, Toggle } from "./controls.tsx";
+import { CommitInput, SettingsMenuTrigger, SettingsRow, Toggle } from "./controls.tsx";
 
 /** The factory reading family — the DEFAULT row's identity (unset =
  *  this). Exported for tests. */
@@ -186,11 +185,6 @@ export function AppearanceSection({
 
 	return (
 		<>
-			<SettingsRow label="Mode" hint="Coming soon" testid="row-mode" dimmed>
-				<ThinSelect value="dark" ariaLabel="mode" onChange={() => {}} testid="select-mode" disabled>
-					<option value="dark">Dark</option>
-				</ThinSelect>
-			</SettingsRow>
 			<SettingsRow
 				label="Background"
 				hint={`Empty = ${resolved.background ?? "#141414"}`}
@@ -339,10 +333,13 @@ export function AppearanceSection({
 export function GraphSection({
 	graph,
 	onSectionChange,
+	initialAdvanced = false,
 }: {
 	graph: GraphSettings | undefined;
 	onSectionChange: (next: GraphSettings) => void;
+	initialAdvanced?: boolean;
 }) {
+	const [advanced, setAdvanced] = useState(initialAdvanced);
 	// Wave 7 collapse (owner ruling 2026-09-23): the section is the MASTER
 	// SWITCH — the embedding/clustering/labeling rungs are gone; clustering
 	// is the free birth-session partition derived on read, labels ARE session
@@ -363,7 +360,7 @@ export function GraphSection({
 			    switch below arrived: off ≠ no graph, off = the graph stops
 			    growing. The testid keeps the old name's shape (row-enabled) so
 			    this stays one rename, not a test re-pin. */}
-			<SettingsRow label="Extraction" hint="Off = the graph stops growing" testid="graph-row-enabled">
+			<SettingsRow label="Knowledge map" hint="Connects ideas across your courses" testid="graph-row-enabled">
 				<Toggle
 					checked={graph?.enabled ?? true}
 					label="extraction enabled"
@@ -375,11 +372,20 @@ export function GraphSection({
 					}
 				/>
 			</SettingsRow>
+			<button
+				type="button"
+				data-testid="graph-advanced"
+				aria-expanded={advanced}
+				onClick={() => setAdvanced(!advanced)}
+				className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
+			>{advanced ? "Hide advanced settings" : "Show advanced settings"}</button>
+			{advanced && (
+				<>
 			{/* GRAPH RENDERING (owner, 2026-10-06 — the release graph-controls
 			    round): display-only. Off = the home shows the chains view
 			    instead of the canvas. The ledgers, the pipeline, everything
 			    data keeps working — that is the extraction switch above. */}
-			<SettingsRow label="Graph rendering" hint="Off = home shows the chains view" testid="graph-row-rendering">
+			<SettingsRow label="Show the map view" hint="Off = a plain list" testid="graph-row-rendering">
 				<Toggle
 					checked={graph?.rendering ?? true}
 					label="graph rendering enabled"
@@ -387,8 +393,8 @@ export function GraphSection({
 				/>
 			</SettingsRow>
 			<SettingsRow
-				label="Extraction chunk budget"
-				hint={`${resolved.extractionChunkTokens} tok`}
+				label="Analysis step size"
+				hint={`Default ${resolved.extractionChunkTokens}; larger = fewer, bigger steps`}
 				testid="graph-row-chunk-tokens"
 			>
 				<CommitInput
@@ -416,6 +422,8 @@ export function GraphSection({
 					}}
 				/>
 			</SettingsRow>
+				</>
+			)}
 		</>
 	);
 }

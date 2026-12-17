@@ -254,11 +254,13 @@ test("private JSON file round-trips global state; creation and atomic replacemen
 		await store.write(data);
 		assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), data, "ordinary JSON, not an encrypted envelope");
 		assert.deepEqual(await store.read(), data);
-		assert.equal((await fs.stat(path.dirname(file))).mode & 0o777, 0o700);
-		assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+		// POSIX modes do not exist on Windows (stat reports 0666/0777); the mode checks run elsewhere.
+		const posixModes = process.platform !== "win32";
+		if (posixModes) assert.equal((await fs.stat(path.dirname(file))).mode & 0o777, 0o700);
+		if (posixModes) assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
 		await fs.chmod(file, 0o644);
 		await store.write({ ...data, allowBackgroundUse: true });
-		assert.equal((await fs.stat(file)).mode & 0o777, 0o600, "replacement never inherits a permissive old mode");
+		if (posixModes) assert.equal((await fs.stat(file)).mode & 0o777, 0o600, "replacement never inherits a permissive old mode");
 		assert.equal((await store.read()).allowBackgroundUse, true);
 		assert.deepEqual(await fs.readdir(path.dirname(file)), ["chatgpt-credentials.json"]);
 	} finally { await fs.rm(dir, { recursive: true, force: true }); }

@@ -1,6 +1,10 @@
 import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { ToolCallIdUniquifier } from "./call-ids.ts";
+import { plainTurnError, retryableFailure } from "../../core/visible-reply.ts";
+import type { LhMessage } from "../../core/native-messages.ts";
 import type { ChatGPTRequestCycle } from "../../agent/chatgpt-request-cycle.ts";
+import { withoutLearnerText } from "../../core/claims-check.ts";
+import type { ClaimsGate } from "../claims-check.ts";
 
 /**
  * THE NATIVE WIRE (Wave D, owner-approved 2026-09-26): one agent turn, streamed
@@ -96,6 +100,15 @@ export interface PiTurnSpec {
 	/** The coalescing window for update fan-out (COMPACTION LAW above).
 	 *  Defaults to 100ms; tests tighten it. */
 	updateFlushMs?: number;
+	/** THE VISIBLE-REPLY INVARIANT (8 Nov 2026, core/visible-reply.ts): a learner-facing turn passes the check; when the
+	 *  turn's new messages show the learner nothing, its last response is recorded as a failure (the ordinary banner
+	 *  and retry, live and after a reload) instead of ending in silence. Background jobs leave it unset. */
+	leavesNothingVisible?: (turnMessages: AgentMessage[]) => boolean;
+	noReplyText?: string;
+	/** THE CLAIMS CHECK (11 Nov 2026, server/claims-check.ts): while an assistant message streams, its learner-visible words
+	 *  (plain text, send_to_user) stay off the wire; at its end the gate rewrites unsourced claims in place, before any view,
+	 *  the record or a tool sees the message, and the views then get the checked message whole. Absent = streams as before. */
+	claimsGate?: ClaimsGate;
 }
 
 /** One view onto a running turn: push() replays/streams an event, done()
@@ -121,12 +134,19 @@ export interface PiTurnHandle {
 }
 
 export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
-	const { agent, onError, onFinish, onSettleError, onSettleFailure, usedToolCallIds, updateFlushMs = 100, requestCycle } = spec;
+	const { agent, onError, onFinish, onSettleError, onSettleFailure, usedToolCallIds, updateFlushMs = 100, requestCycle, leavesNothingVisible, noReplyText, claimsGate } = spec;
 	const uniquifier = usedToolCallIds ? new ToolCallIdUniquifier(usedToolCallIds) : undefined;
+	const turnBase = agent.state.messages.length;
 
 	let settled = false;
 	let sawAbort = false;
 	let reportedErrorText: string | undefined;
+	// F-F-05: a run whose connection dropped before anything showed or ran is retried once, automatically. Its failed
+	// response's end is held back from the views until that is decided, so the learner never sees the raw failure flash.
+	let retried = false;
+	let retrying = false;
+	let heldEnd: TurnWireEvent[] = [];
+	const failedAssistant = (m: unknown) => (m as { role?: string })?.role === "assistant" && ((m as { stopReason?: string }).stopReason === "error" || Boolean((m as { errorMessage?: string }).errorMessage));
 
 	// THE PER-TURN STATE LOG (memory-only — the settle-only disk writes
 	// are unchanged). COMPACTION LAW (owner, 2026-10-09, supersedes the
@@ -238,6 +258,21 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		}
 	};
 
+	// The turn's last response becomes the record's failure, so the saved chat shows the banner and offers the retry
+	// (input-events.ts endsInFailedTurn); the live views get the same text now.
+	const markInvisibleReply = () => {
+		const turn = agent.state.messages.slice(turnBase).filter((m) => (m as { role?: string }).role !== "system");
+		if (!leavesNothingVisible!(turn)) return;
+		const last = [...turn].reverse().find((m) => (m as { role?: string }).role === "assistant") as { stopReason?: string; errorMessage?: string } | undefined;
+		if (!last) return;
+		const text = noReplyText ?? "No reply came back. Try again.";
+		console.error("[turn] reply left the learner nothing visible; recorded as a failure");
+		last.stopReason = "error";
+		last.errorMessage = text;
+		reportedErrorText = text;
+		send({ type: "error", errorText: text });
+	};
+
 	const handle = (event: AgentEvent) => {
 		if (settled) return;
 		// THE LACAN FIX: ids uniquify HERE, before any view — the one seam
@@ -245,23 +280,64 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		const uniqued = uniquifier ? uniquifier.event(event) : event;
 		// WIRE DIET: slim the one event pi double-stuffs — our views read
 		// `message`, never `assistantMessageEvent` (same full partial twice).
+		// THE CLAIMS CHECK: a streaming message's learner-visible words wait for its end (checked there, in the listener below).
+		if (claimsGate && event.type === "message_start" && (event.message as { role?: string }).role === "assistant") claimsGate.warm?.();
 		const wire: TurnWireEvent =
 			uniqued.type === "message_update"
-				? { type: "message_update", message: uniqued.message }
-				: uniqued;
+				? { type: "message_update", message: claimsGate ? withoutLearnerText(uniqued.message) : uniqued.message }
+				: uniqued.type === "message_start" && claimsGate
+					? { ...uniqued, message: withoutLearnerText(uniqued.message) }
+					: uniqued;
+		if (!requestCycle && !settled) {
+			// A failed response's end (and its turn_end) wait for the run's end: retried, they never reach a view.
+			if (((event.type === "message_start" || event.type === "message_end") && failedAssistant(event.message)) || (event.type === "turn_end" && heldEnd.length)) {
+				heldEnd.push(wire);
+				return;
+			}
+			if (event.type === "agent_end") {
+				const turn = agent.state.messages.slice(turnBase).filter((m) => (m as { role?: string }).role !== "system");
+				if (!retried && !sawAbort && retryableFailure(turn as LhMessage[])) {
+					retried = true;
+					retrying = true;
+					const failed = heldEnd.find((e) => e.type === "message_end") as { message?: { errorMessage?: string } } | undefined;
+					console.error(`[turn] the connection dropped before any reply (${failed?.message?.errorMessage ?? "unknown"}); retrying once`);
+					// The views drop the attempt's partial: it ends empty (a settled empty message renders nothing). One that failed
+					// at once was never shown at all.
+					if (!heldEnd.some((e) => e.type === "message_start")) for (const e of heldEnd) if (e.type === "message_end") send({ ...e, message: { ...(e.message as object), content: [], stopReason: "stop", errorMessage: undefined } as unknown as AgentMessage });
+					heldEnd = [];
+					return;
+				}
+				// Not retried: the learner reads plain words, never the CLI's internals; the raw text goes to the log.
+				const last = [...turn].reverse().find(failedAssistant) as { errorMessage?: string } | undefined;
+				if (last?.errorMessage) {
+					const plain = plainTurnError(last.errorMessage);
+					if (plain !== last.errorMessage) console.error(`[turn] reply failed: ${last.errorMessage}`);
+					last.errorMessage = plain;
+				}
+				for (const e of heldEnd) {
+					const m = (e as { message?: { errorMessage?: string } }).message;
+					if (m?.errorMessage) m.errorMessage = plainTurnError(m.errorMessage);
+					send(e);
+				}
+				heldEnd = [];
+			}
+		}
 		send(wire);
 		if (event.type === "message_end") {
 			const m = event.message as { role?: string; stopReason?: string } | undefined;
 			if (m?.role === "assistant" && m.stopReason === "aborted") sawAbort = true;
 		}
 		if (event.type === "agent_end") {
+			if (leavesNothingVisible && !sawAbort && reportedErrorText === undefined) markInvisibleReply();
 			// Persist/report before the terminal closes every view to new frames.
 			settleWith();
 			closeAll();
 		}
 	};
 	requestCycle?.bindRelease(handle);
-	agent.subscribe((event) => {
+	agent.subscribe(async (event, signal) => {
+		// The agent awaits this listener: the tools (send_to_user's guards, the CLI's next request) wait for the checked words.
+		if (claimsGate && event.type === "message_end" && !settled) await claimsGate.settle(event.message, agent.state.messages, signal);
 		if (!requestCycle?.hold(event)) handle(event);
 	});
 
@@ -269,6 +345,12 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		try {
 			do {
 				await agent.continue();
+				if (retrying) {
+					// The failed attempt leaves the record (nothing of it showed or ran) and the same input runs once more.
+					retrying = false;
+					agent.state.messages = agent.state.messages.slice(0, turnBase);
+					continue;
+				}
 				if (!requestCycle) break;
 				const denied = requestCycle.deniedBeforeDispatch;
 				const outcome = requestCycle.finishNativeCycle();
@@ -278,6 +360,12 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 					break;
 				}
 			} while (!sawAbort);
+			// 8 Nov audit: a loop that returns without its agent_end would leave every view open with no [DONE] and the
+			// chat locked until the liveness TTL. Settle it here (handle ignores this if the real one already ran).
+			if (!requestCycle && !settled) {
+				console.error("[turn] agent loop returned without agent_end; settling");
+				handle({ type: "agent_end", messages: [...agent.state.messages] } as AgentEvent);
+			}
 		} catch (err) {
 			// A loop-level failure (not a provider error — those ride the
 			// stream as stopReason "error"): surface, close, persist. If the

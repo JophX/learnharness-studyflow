@@ -18,8 +18,12 @@ export interface DockHeightMeasurements {
 	questionPaddingHeight: number;
 }
 
+/** The dock may take at most this share of the transcript column; the rest of
+ *  its content scrolls inside it, so the text it asks about stays readable. */
+export const DOCK_MAX_FRACTION = 0.45;
+
 export function dockHeightBudget(m: DockHeightMeasurements) {
-	const available = Math.max(m.columnHeight - 32, 0);
+	const available = Math.max(Math.floor(m.columnHeight * DOCK_MAX_FRACTION), 0);
 	const viewportMaxHeight = Math.max(available - m.outsideHeight, 0);
 	const shellMaxHeight = Math.max(viewportMaxHeight - m.beforeShellHeight, 0);
 	const naturalHeight = m.beforeShellHeight + m.shellBorderHeight + m.contentHeight;

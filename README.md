@@ -1,83 +1,79 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lh_banner_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/lh_banner_light.png">
-    <img src="docs/assets/lh_banner_light.png" alt="LearnHarness" width="640">
-  </picture>
-</p>
+# LearnHarness: StudyFlow edition
 
-<p align="center"><strong>An agent harness for learning.</strong></p>
+**A study app where AI agents plan and teach university courses, connected to my own study planner, with every model call metered against a spend ledger.**
 
-<p align="center">
-  <a href="https://learnharness.ai">Download</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="https://github.com/amosblomqvist/learnharness/issues">Issues</a> ·
-  <a href="https://discord.gg/5tCHHQEB2e">Discord</a>
-</p>
+This repository is a GitHub fork of [amosblomqvist/learnharness](https://github.com/amosblomqvist/learnharness) (AGPL-3.0), an agent harness for learning written by Amos Blomqvist. I forked it at upstream `v0.5.0` (commit `713377f3`, 4 Nov 2026) and built it into the place where I study my university courses. Upstream's own README is kept in [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md).
 
-LearnHarness uses AI agents to plan and teach lessons from your current understanding to your goal. It builds a detailed picture of what you understand and how you reason. That picture is updated as you learn.
+| | |
+|---|---|
+| Upstream base | `v0.5.0`: 1,013 commits by Amos Blomqvist and contributors |
+| My changes | 778 commits, 5 to 13 Nov 2026, published here as one squashed commit on top of upstream `v0.5.0` |
+| Size of my changes | about 67,000 lines of TypeScript in 656 app files, and about 33,000 lines in 360 test files |
+| Stack | TypeScript, Next.js 16, React 19, Node.js, `node:test`; Python sidecar for local speech |
 
-Instead of just giving you an explanation, it uses your answers and thinking to decide what you need next. Teaching builds understanding one reasoning step at a time. Practice makes it usable. A persistent knowledge graph carries it across sessions.
 
-![LearnHarness teaching session](docs/assets/teaching-session.png)
+## What I added
 
-## How it works
+1. **Course setup with a knowledge probe.** One button turns a course folder into a plan, as a resumable pipeline in [`src/server/course-setup/`](src/server/course-setup/index.ts). Its phases are: gather the material, build a skill map and an exam bank, run a short *course check* (an adaptive probe over the skill map that finds what the learner already knows), write a plan fitted to that check, then preview. Nothing is written before the learner says yes. Every stage stores its result, so a stage that has finished never runs twice and a crashed stage restarts from its own start.
+2. **A planner/teacher split.** A strong model prepares a *runbook* for each lesson before the lesson starts ([`src/server/lesson-plan/`](src/server/lesson-plan/index.ts)): where this learner will find it hard, each step, and what good and poor answers look like. A cheaper model then teaches from the runbook turn by turn. A runbook is cached by an input key, so an unchanged lesson costs no model call. A failed shape check is repaired by patching only the flagged fields, never by regenerating the whole plan, and there are at most two repairs, followed by a backoff.
+3. **Two-way sync with StudyFlow**, my Google Apps Script planner (a separate repository). StudyFlow owns the calendar and the plan, and this app owns the teaching state. Every action and every piece of shared state is declared in a relay registry ([`studyflow-relay.ts`](src/server/studyflow-relay.ts)). A guard test fails as soon as an action exists that nobody has decided about.
+4. **A durable outbox for writes to a slow remote** ([`studyflow-outbox.ts`](src/server/studyflow-outbox.ts)). StudyFlow takes about 3 s per call and sometimes fails, so the outbox is built like this:
+   - Each item's id is its intent, so a duplicate changes nothing (idempotency).
+   - Items are ordered within a group, and a failing item holds only its own group (no head-of-line blocking).
+   - A refusal is retried a few times. A network failure is retried with per-item backoff. When retries run out, the item goes to a dead-letter list that the user sees.
+   - An attempt whose answer never arrived is marked *uncertain* and checked before it is resent.
+5. **A spend guard on every model call.** All calls pass through one choke point, [`src/agent/call-guard.ts`](src/agent/call-guard.ts). It works like the pre-trade risk limits in a trading system:
+   - It never resends a call that stopped on the output limit.
+   - It caps each call's wall time.
+   - It gives each background run a weighted cost budget (input, cache and output tokens priced against each other), which persists across restarts.
+   - It enforces a global spend ceiling over a rolling hour and a rolling day. The ceiling is read from an append-only usage ledger, so a restart cannot reset it.
 
-1. **Measure.** Before teaching, the agent finds where your understanding ends on each part the lesson depends on. Your answers, confidence, and thinking show it where to start.
-2. **Plan.** It works out a dependency map from that starting point to your goal. You can see the plan, and the lesson adapts when your understanding turns out different.
-3. **Teach.** Each step builds on something you already understand. You predict, get an explanation, and check your understanding. Confusions are repaired before anything is built on them. The aim is for the goal to feel obviously true, not merely familiar.
-4. **Practice.** Separate sessions pose varied problems that require the right knowledge to come to mind without being named first. Problems and hints adapt to your reasoning.
+   The learner's own chat turn is never refused: it only records a warning. All the limits were set from measured usage, as documented in [`token-guard.ts`](src/core/token-guard.ts).
+6. **Local voice.** Dictation runs on faster-whisper, and the course's own terms are passed to it as vocabulary. Read-aloud runs on Piper. Both run offline in a Python sidecar on `127.0.0.1` ([`src/server/voice.ts`](src/server/voice.ts), [`scripts/voice_server.py`](scripts/voice_server.py)).
+7. **Build-and-swap deploys on a memory-constrained machine** ([`scripts/build-swap.mjs`](scripts/build-swap.mjs)). The new build compiles into a staging folder while the live server keeps serving the old one, under a commit-charge guard. Only after a successful build are the servers swapped, health-checked and warmed up. If anything fails, the old build is restored automatically, and an exit code says what happened.
 
-**Think out loud.** The thinking fields let you explain your reasoning, uncertainties, and reactions in your own words. This is how the agent gets a detailed picture rather than just a record of right and wrong answers. You can type or use dictation.
-
-**Bring your files.** In the desktop app, attach PDFs, photos, or any other file with the paperclip, or drag them in. The file stays where it is: the message carries its path, and the agent reads it from there.
-
-The agent can also research questions in the background, create visual explanations, show your own images in the lesson and mark them up with arrows and labels, and build interactive demonstrations.
-
-## Knowledge that carries forward
-
-What you are taught accumulates as propositions and reasoning chains: individual claims and the premises that lead to them. The graph shows this structure, with links back to the source sessions. You can also import notes.
-
-Future teaching sessions can read the graph instead of starting from scratch. Practice sessions can draw their material from it. It stores the ideas and their connections, not ratings of your ability.
-
-![LearnHarness knowledge graph](docs/assets/knowledge-graph.png)
-
-## Download and get started
-
-**[Download from learnharness.ai](https://learnharness.ai)** · [GitHub Releases](https://github.com/amosblomqvist/learnharness/releases)
-
-- **macOS (Apple Silicon):** signed and notarized DMG. Drag the app to Applications.
-- **Windows (x64):** run the installer. It is currently unsigned; Windows may show an “unknown publisher” or SmartScreen warning.
-- **Linux (x64):** make the AppImage executable and open it, or install the Debian/Ubuntu `.deb`.
-
-Choose your models, then start a session with what you want to understand. You can use provider API keys, supported subscription connections in the desktop app, an installed [Claude Code CLI](docs/claude-code.md), or a [custom OpenAI-compatible endpoint](docs/custom-providers.md), including a local model server. Optional dictation and web search use separate service keys. Web research can use a Tavily, Brave, Exa, Firecrawl, or Ollama key in Settings → Providers → Search. Ollama search uses its hosted service, not a local model server.
-
-See [Getting started](docs/getting-started.md) for model setup, dictation, files, and notes imports, and [context, caching, and costs](docs/compaction-accounting.md) for advanced cache preferences.
-
-All three platforms support in-app updates.
-
-## Your keys, your data
-
-- **Your keys and models.** No LearnHarness subscription or markup. Billing depends on your provider, CLI configuration, subscription, or local setup. The live cost meter estimates known API costs, not subscription, CLI, or custom-endpoint charges.
-- **Local storage.** Your chats, graph, settings, and API keys live on your machine. Learning records are plain files you can inspect.
-- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and dictation also contact external services. Local storage does not mean offline processing.
-- **Inspectable behavior.** System prompts are visible and editable. The app is open source under the AGPL-3.0 license.
-
-## Development and support
-
-```bash
-npm ci
-npm run dev        # http://localhost:3000
-npm test           # fixtures and fake providers
+```mermaid
+flowchart LR
+  UI["Next.js UI (React 19)"] --> API["API routes"]
+  API --> AG["Agent runtime: planner, teacher, prober"]
+  AG --> CG["Call guard: run budgets, rolling hour/day ceiling"]
+  CG --> LLM["Model providers (Claude Code CLI or API)"]
+  CG --> LED[("Usage ledger, append-only JSONL")]
+  API --> SETUP["Course setup pipeline (resumable stages)"]
+  SETUP --> AG
+  API --> BR["StudyFlow bridge: relay registry"]
+  BR --> OB[("Durable outbox: idempotent, per-group order, dead-letter")]
+  OB --> SF["StudyFlow (Apps Script web app)"]
+  SF --> CAL["Google Calendar"]
+  BR -. "reads, refreshed on data epoch" .-> SF
+  API --> VOICE["Local voice sidecar: faster-whisper, Piper"]
 ```
 
-See the [documentation index](docs/README.md) for all guides, [development](docs/development.md) for setup and checks, [architecture](docs/architecture.md) for the runtime, [keyboard shortcuts](docs/keyboard.md), and [desktop builds and releases](docs/desktop-release.md).
+## Problems worth talking about
 
-Questions, bug reports, and feature requests: [GitHub Issues](https://github.com/amosblomqvist/learnharness/issues).
+- **Runaway cost.** One plan turn wrote 64,000 output tokens, hit the limit and was sent again. A course plan once sent the same problem back to ten modules three times (97 calls). Neither event was visible at the time. The call guard and the ledger turn this into a rule that the code enforces, with numbers taken from real usage rather than guesses.
+- **Two apps, one truth.** A course renamed in only one of the two apps had already caused drift. The fix was structural: one owner per kind of state, an exhaustive registry and a test that enforces it. The fix was not "remember to sync".
+- **At-least-once delivery without double effects.** Retrying a write that may already have landed is the classic messaging problem. Here it is solved with intent ids, a log of completed ids and the *uncertain* state.
+- **Silent failure.** A runbook cut off by a time cap once left a lesson with no plan and no visible reason. Since then, every run ends either in a saved result or in a failure whose reason is logged and shown.
 
-## License
+## Run it
 
-[AGPL-3.0](LICENSE)
+Requirements: Node.js 24 or newer (upstream CI uses 26), npm, and a model provider (an installed Claude Code CLI, or an API key set in Settings). StudyFlow is optional. Without it the StudyFlow features stay hidden.
 
-The app is free and open forever. If we ever charge for anything, it will be for convenience — managed keys, hosting — never for features you can run locally.
+```bash
+npm install
+npm run dev              # http://localhost:3000
+npm test                 # node:test suite; every test gets a throwaway data folder (scripts/test-safe.mjs)
+npm run typecheck
+node scripts/install-voices.mjs   # optional: local dictation and read-aloud (downloads models into data/voice)
+```
+
+## Scope and honest notes
+
+- This is a fork. The agent harness, the knowledge graph, the Electron shell and most of the UI framework are upstream's work. My work is the list above, the StudyFlow integration and the tests that go with it. `git diff 713377f3 HEAD` shows exactly what I changed.
+- I removed some things from this copy: tests that used my personal study data (my real course records and chats), my working notes and the design notes that the code comments refer to (`docs/*.md` paths in comments). Removing them did not change any product code. The runtime prompts in `src/agent/prompts/` are part of the product and are included.
+- I have only run and tested it on Windows as a web app. I have not tried the desktop packaging (`desktop:dist`) on this fork.
+
+## License and notice
+
+AGPL-3.0, the same as upstream (see [`LICENSE`](LICENSE)). In line with AGPL-3.0 section 5(a), this README records that the work was modified: it is a fork of LearnHarness by Amos Blomqvist, modified by JophX between 5 and 13 Nov 2026.

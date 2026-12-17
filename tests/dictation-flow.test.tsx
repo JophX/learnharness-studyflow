@@ -145,7 +145,7 @@ test("waits for the saved language; reconnect preserves it and finals still flus
 	await act(async () => { first.open(); first.final("Cześć"); });
 	assert.deepEqual(f.state.appends, []);
 	// A preference refresh during capture affects the next run only.
-	f.state.record.dictation = { language: "multi" };
+	f.state.record.dictation = { language: "sv" };
 	await act(async () => { notifySettingsSaved("dictation"); });
 	await act(async () => { first.end(1006); });
 	const second = Socket.all[1]!;
@@ -161,7 +161,7 @@ test("waits for the saved language; reconnect preserves it and finals still flus
 	assert.equal(f.dictation.phase, "idle");
 	assert.equal(f.state.active, false);
 	await act(async () => { f.dictation.toggle(); });
-	assert.equal(Socket.all[2]!.language, "multi");
+	assert.equal(Socket.all[2]!.language, "sv");
 });
 
 test("a failed save keeps the previous language, including a shortcut pressed while saving", async () => {
@@ -170,7 +170,7 @@ test("a failed save keeps the previous language, including a shortcut pressed wh
 	const write = deferred<Response>();
 	f.state.nextWrite = write.promise;
 	let saved!: Promise<boolean>;
-	await act(async () => { saved = f.setting.save("multi"); });
+	await act(async () => { saved = f.setting.save("sv"); });
 	assert.equal(f.setting.saving, true);
 	await act(async () => { f.dictation.toggle(); });
 	assert.equal(f.state.captures, 0);
@@ -184,11 +184,11 @@ test("a failed save keeps the previous language, including a shortcut pressed wh
 test("confirmed choices stay cached across navigation; failed explicit refreshes block capture", async () => {
 	const f = await fixture();
 	await f.mount();
-	await act(async () => { assert.equal(await f.setting.save("multi"), true); });
+	await act(async () => { assert.equal(await f.setting.save("sv"), true); });
 	const reads = f.state.reads;
 	f.state.readFails = true;
 	await f.remount();
-	assert.equal(f.setting.language, "multi");
+	assert.equal(f.setting.language, "sv");
 	assert.equal(f.state.reads, reads, "navigation must not reread a confirmed preference");
 	await act(async () => { notifySettingsSaved("dictation"); });
 	await act(async () => { f.dictation.toggle(); });
@@ -197,7 +197,7 @@ test("confirmed choices stay cached across navigation; failed explicit refreshes
 	assert.equal(Socket.all.length, 0);
 	f.state.readFails = false;
 	await act(async () => { f.dictation.toggle(); });
-	assert.equal(Socket.all[0]!.language, "multi");
+	assert.equal(Socket.all[0]!.language, "sv");
 });
 
 test("a shortcut waits for a language save made by the separate settings control", async () => {
@@ -206,12 +206,12 @@ test("a shortcut waits for a language save made by the separate settings control
 	const write = deferred<Response>();
 	f.state.nextWrite = write.promise;
 	let saved!: Promise<boolean>;
-	await act(async () => { saved = f.setting.save("multi"); });
+	await act(async () => { saved = f.setting.save("sv"); });
 	await act(async () => { f.dictation.toggle(); });
 	assert.equal(f.state.captures, 0);
-	f.state.record.dictation = { language: "multi" };
+	f.state.record.dictation = { language: "sv" };
 	await act(async () => { write.resolve(Response.json({ settings: f.state.record })); await saved; });
-	assert.equal(Socket.all[0]!.language, "multi");
+	assert.equal(Socket.all[0]!.language, "sv");
 });
 
 test("a saved-language refresh gates capture even when an older choice is cached", async () => {
@@ -219,13 +219,13 @@ test("a saved-language refresh gates capture even when an older choice is cached
 	await f.mount();
 	const read = deferred<Response>();
 	f.state.nextRead = read.promise;
-	f.state.record.dictation = { language: "multi" };
+	f.state.record.dictation = { language: "sv" };
 	await act(async () => { notifySettingsSaved("dictation"); });
 	await act(async () => { f.dictation.toggle(); });
 	assert.equal(f.state.captures, 0);
 	assert.equal(Socket.all.length, 0);
 	await act(async () => { read.resolve(Response.json({ settings: f.state.record })); });
-	assert.equal(Socket.all[0]!.language, "multi");
+	assert.equal(Socket.all[0]!.language, "sv");
 });
 
 test("a stale settings refresh cannot overwrite a newer confirmed choice", async () => {
@@ -234,11 +234,11 @@ test("a stale settings refresh cannot overwrite a newer confirmed choice", async
 	const read = deferred<Response>();
 	f.state.nextRead = read.promise;
 	await act(async () => { notifySettingsSaved("dictation"); });
-	await act(async () => { await f.setting.save("multi"); });
+	await act(async () => { await f.setting.save("sv"); });
 	await act(async () => { read.resolve(Response.json({ settings: { version: 1, dictation: { language: "pl" } } })); });
-	assert.equal(f.setting.language, "multi");
+	assert.equal(f.setting.language, "sv");
 	await act(async () => { f.dictation.toggle(); });
-	assert.equal(Socket.all[0]!.language, "multi");
+	assert.equal(Socket.all[0]!.language, "sv");
 });
 
 test("cancel while settings load does not open a microphone or socket later", async () => {
@@ -259,24 +259,24 @@ test("reopening settings during a save shares its busy state and rejects a compe
 	const write = deferred<Response>();
 	f.state.nextWrite = write.promise;
 	let first!: Promise<boolean>;
-	await act(async () => { first = f.setting.save("multi"); });
+	await act(async () => { first = f.setting.save("sv"); });
 	await f.remount();
 	assert.equal(f.setting.saving, true);
 	assert.equal(await f.setting.save("en"), false, "a different selection cannot inherit another write's success");
-	f.state.record.dictation = { language: "multi" };
+	f.state.record.dictation = { language: "sv" };
 	await act(async () => { write.resolve(Response.json({ settings: f.state.record })); await first; });
 	assert.equal(f.setting.saving, false);
-	assert.equal(f.setting.language, "multi");
+	assert.equal(f.setting.language, "sv");
 });
 
 test("a confirmed save applies to capture even when subsequent settings GET requests would fail", async () => {
 	const f = await fixture();
 	await f.mount();
 	f.state.readFails = true;
-	await act(async () => { assert.equal(await f.setting.save("multi"), true); });
-	assert.equal(f.state.record.dictation?.language, "multi");
+	await act(async () => { assert.equal(await f.setting.save("sv"), true); });
+	assert.equal(f.state.record.dictation?.language, "sv");
 	await act(async () => { f.dictation.toggle(); });
-	assert.equal(Socket.all[0]!.language, "multi");
+	assert.equal(Socket.all[0]!.language, "sv");
 });
 
 test("unmount during a pending language read prevents orphaned capture", async () => {

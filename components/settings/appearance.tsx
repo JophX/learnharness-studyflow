@@ -21,6 +21,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { FACTORY_SETTINGS, type AppearanceSettings } from "@/src/core";
+import { okJson } from "@/lib/ok-json";
 
 /** The resolved, fully-concrete appearance view (delta + factory merged). */
 export function resolveAppearance(delta: AppearanceSettings | undefined) {
@@ -39,35 +40,39 @@ export function resolveAppearance(delta: AppearanceSettings | undefined) {
 	};
 }
 
-/** One channel clamped on the dark curve: additive offsets matching today's
- *  hand-picked palette (#141414 → card #1c1c1c (+8) → accent #2a2a2a (+22)
- *  → border #434343 (+47)) — the "per-mode derivation in code" the schema
- *  promises, as the thinnest curve that keeps the palette's relationships. */
-function raise(hex: string, add: number): string {
+/** The blackboard's relationships (round 1, 11 Nov: slate #141816 -> card #1a1f1c -> accent #212724 -> soft rule #29302c, stronger edge #39413c,
+ *  ledge #0f1311), as per-channel steps from the background. A chosen background keeps the same relationships, so its rules stay as soft as the factory's
+ *  (the old +47 edge made them hard). Clamped to 0..255 on every channel. */
+const STEPS = {
+	card: [6, 7, 6],
+	accent: [13, 15, 14],
+	rule: [21, 24, 22],
+	edge: [37, 41, 38],
+	ledge: [-5, -5, -5],
+} as const;
+
+function shift(hex: string, steps: readonly number[]): string {
 	const n = hex.length === 4
 		? hex.slice(1).split("").map((c) => parseInt(c + c, 16))
 		: [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
-	return `#${n.map((c) => Math.min(255, c + add).toString(16).padStart(2, "0")).join("")}`;
+	return `#${n.map((c, i) => Math.max(0, Math.min(255, c + steps[i]!)).toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** The derived palette a chosen background implies (dark curve): background
- *  itself, the raised surfaces (card/popover/secondary/muted, +8), the
- *  accent (+22), the edges (border/input, +47), and primary-foreground
- *  (the inverted text on primary = the background's own color, as today). */
+/** The derived palette a chosen background implies (dark curve): the background itself, the raised surfaces (card/popover/secondary/muted),
+ *  the accent, the soft rule (--border), the stronger edge of inputs and cards (--input), the ledge under the sidebar.
+ *  The yellow and its dark text are not derived from the background. */
 export function derivedPalette(background: string): Record<string, string> {
-	const card = raise(background, 8);
-	const accent = raise(background, 22);
-	const border = raise(background, 47);
+	const card = shift(background, STEPS.card);
 	return {
 		"--background": background,
+		"--ledge": shift(background, STEPS.ledge),
 		"--card": card,
 		"--popover": card,
 		"--secondary": card,
 		"--muted": card,
-		"--accent": accent,
-		"--border": border,
-		"--input": border,
-		"--primary-foreground": background,
+		"--accent": shift(background, STEPS.accent),
+		"--border": shift(background, STEPS.rule),
+		"--input": shift(background, STEPS.edge),
 	};
 }
 
@@ -156,7 +161,7 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
 	useEffect(() => {
 		let alive = true;
 		fetch("/api/settings")
-			.then((r) => r.json())
+			.then(okJson)
 			.then((body: { settings?: Record<string, unknown> }) => {
 				if (!alive) return;
 				// The record arrives sanitized server-side; the appearance

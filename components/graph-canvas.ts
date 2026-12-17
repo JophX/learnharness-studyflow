@@ -55,6 +55,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
 import { clusterHue, type Pt } from "./cluster-geometry.ts";
+import { keepByLift } from "../src/core/group-links.ts";
 import {
 	CHARGE_STRENGTH,
 	CLUSTER_PULL_STRENGTH,
@@ -83,7 +84,12 @@ export interface CanvasNode {
 	x: number;
 	y: number;
 	label: string;
+	/** What the learner model knows of the node (server/learner-model.ts graphLevels): its disc takes that level's color. */
+	level?: NodeLevel;
 }
+
+/** The learner model's levels a node can be drawn in. */
+export type NodeLevel = "solid" | "familiar" | "claim" | "unknown";
 
 /** One directed edge of the DERIVED view (chains-primary, 2026-09-30):
  *  premise → implication node → conclusion, UNTYPED, all PLAIN
@@ -117,6 +123,8 @@ export interface CanvasColors {
 	edge: string;
 	label: string;
 	hoverText: string;
+	/** A disc color per learner-model level; a node with no level, or a level with no color here, takes `node`. */
+	levels?: Partial<Record<NodeLevel, string>>;
 }
 
 export interface CanvasData {
@@ -424,15 +432,27 @@ export function fitTransform(
 	bbox: { minX: number; maxX: number; minY: number; maxY: number },
 	w: number,
 	h: number,
-	padding: number,
+	padding: number | { top: number; right: number; bottom: number; left: number },
 ): { x: number; y: number; k: number } {
+	const pad = typeof padding === "number" ? { top: padding, right: padding, bottom: padding, left: padding } : padding;
 	const bw = Math.max(bbox.maxX - bbox.minX, 1e-6);
 	const bh = Math.max(bbox.maxY - bbox.minY, 1e-6);
-	const k = Math.min((w - 2 * padding) / bw, (h - 2 * padding) / bh);
+	const availW = Math.max(w - pad.left - pad.right, 1);
+	const availH = Math.max(h - pad.top - pad.bottom, 1);
+	const k = Math.min(availW / bw, availH / bh);
+	// Center the bbox inside the padded rectangle (not the whole viewport),
+	// so a tall bottom inset (the composer) really clears the bottom.
 	const cx = (bbox.minX + bbox.maxX) / 2;
 	const cy = (bbox.minY + bbox.maxY) / 2;
-	return { x: w / 2 - cx * k, y: h / 2 - cy * k, k };
+	return { x: pad.left + availW / 2 - cx * k, y: pad.top + availH / 2 - cy * k, k };
 }
+
+/** Smallest node-name size on screen, px. */
+export const MIN_LABEL_PX = 12;
+/** Graphs this small always show node names (the zoom gate is for hairballs). */
+export const SMALL_GRAPH_NODES = 60;
+/** Screen px the fit keeps clear: the top bar and the composer docked over the graph. */
+export const FIT_INSETS = { top: 64, right: 130, bottom: 260, left: 130 };
 
 /** The arrowhead geometry for a directed edge a→b: shaft endpoints
  *  (clear of both node discs) and the head triangle (tip on the target
@@ -568,6 +588,11 @@ export class GraphCanvasRenderer {
 	private transform: ZoomTransform = zoomIdentity;
 	/** Set once the first fit happens; the camera then survives setData. */
 	private hasFit = false;
+	/** Node-id signature of the last setData, and the one the persisted camera was saved against. */
+	private dataSig: string | null = null;
+	restoredSig: string | null = null;
+	/** The signature to persist next to the camera. */
+	get nodeSignature(): string | null { return this.dataSig; }
 	/** Last-synced CSS size — the resize anchor computes the world point
 	 *  under the PRE-resize viewport center from these (ResizeObserver
 	 *  callbacks already see the NEW size in clientWidth/Height). */
@@ -637,8 +662,17 @@ export class GraphCanvasRenderer {
 	private geoVersion = 0; // bump = geometry inputs changed
 	private builtVersion = -1; // version the cache was built at
 	private nodesPath: Path2D | null = null;
+	/** Discs of nodes drawn in their learner-model level's color, one path per color. */
+	private levelPaths: { color: string; path: Path2D }[] = [];
 	private shaftsPath: Path2D = new Path2D();
 	private headsPath: Path2D = new Path2D();
+	/** Every edge by endpoint: a big graph draws no edge by default, only the hovered or selected node's own (looked up here). */
+	private edgesOf = new Map<string, CanvasEdge[]>();
+	/** The node the page has selected: its own edges stay drawn. */
+	private focusId: string | null = null;
+	/** The few cluster-to-cluster connections that stand out from what cluster sizes predict (scored by lift), built once per geometry. */
+	private clusterLinks: { a: string; b: string; w: number }[] = [];
+	private labelWidths = new Map<string, number>();
 	private regionCanvas: HTMLCanvasElement | null = null;
 	/** World rect the bitmap covers (drawImage target coords). */
 	private regionRect: { minX: number; minY: number; w: number; h: number } | null = null;
@@ -763,7 +797,12 @@ export class GraphCanvasRenderer {
 			if (n.y > maxY) maxY = n.y;
 		}
 		this.worldBBox = { minX, maxX, minY, maxY };
-		if (!this.hasFit && data.nodes.length > 0) this.fit();
+		// Re-frame whenever the SET of nodes changed (also covers a stale
+		// persisted camera from older data): same set keeps the user's camera.
+		const sig = data.nodes.map((n) => n.id).sort().join("|");
+		const changed = sig !== (this.dataSig ?? this.restoredSig);
+		this.dataSig = sig;
+		if ((!this.hasFit || changed) && data.nodes.length > 0) this.fit();
 		// The camera may be user-restored (constructor initialCamera) — the
 		// gate's "1×" reference still needs the fresh bbox's fit zoom.
 		else this.refreshFitZoom();
@@ -874,13 +913,65 @@ export class GraphCanvasRenderer {
 		const w = this.canvas.clientWidth;
 		const h = this.canvas.clientHeight;
 		if (w < 10 || h < 10) return; // layout not ready yet; the ResizeObserver retries
-		const t = fitTransform(this.worldBBox, w, h, 40);
+		const t = fitTransform(this.labelledBBox(), w, h, FIT_INSETS);
 		this.kFit = t.k;
 		this.hasFit = true;
 		select(this.canvas).call(
 			this.zoomBehavior.transform,
 			zoomIdentity.translate(t.x, t.y).scale(t.k),
 		);
+	}
+
+	/** The node bbox plus the disc radius; the room for names is in FIT_INSETS (screen px, since names have a fixed on-screen size). */
+	private labelledBBox(): { minX: number; maxX: number; minY: number; maxY: number } {
+		const b = this.worldBBox!;
+		const r = this.settings?.nodeSize ?? 8;
+		return { minX: b.minX - r, maxX: b.maxX + r, minY: b.minY - r, maxY: b.maxY + r };
+	}
+
+	/** Label font size in world units: never smaller than MIN_LABEL_PX on screen. */
+	private screenLabelSize(k: number): number {
+		return Math.max(this.world.labelSize, MIN_LABEL_PX / k);
+	}
+	private screenLabelFont(k: number): string {
+		return `${LABEL_WEIGHT} ${this.screenLabelSize(k)}px ${this.data?.fontFamily ?? "sans-serif"}`;
+	}
+	private screenWorld(k: number): WorldSizes {
+		return { ...this.world, labelSize: this.screenLabelSize(k) };
+	}
+
+	/** Names to draw this frame: best-known first (solid > familiar > only said > unknown),
+	 *  a name that would overlap an already placed one is skipped. */
+	private visibleLabelIds(k: number, tx: number, ty: number): string[] {
+		const ids = [...this.labelLines.keys()];
+		if (ids.length > 400) return ids; // hairball: the zoom gate rules, no per-frame packing
+		const rank: Record<string, number> = { solid: 0, familiar: 1, claim: 2, unknown: 3 };
+		const nodes = ids.map((id) => this.nodeById.get(id)!).filter(Boolean);
+		nodes.sort((a, b) => (rank[a.level ?? "unknown"] ?? 3) - (rank[b.level ?? "unknown"] ?? 3) || a.label.length - b.label.length);
+		const ctx = this.ctx;
+		const size = this.screenLabelSize(k);
+		const prev = ctx.font;
+		ctx.font = this.screenLabelFont(k);
+		const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+		const out: string[] = [];
+		for (const n of nodes) {
+			const lines = this.labelLines.get(n.id) ?? [];
+			let wWorld = 0;
+			for (const l of lines) wWorld = Math.max(wWorld, ctx.measureText(l).width);
+			const cx = n.x * k + tx;
+			const top = (n.y + this.world.nodeR + this.world.labelGap) * k + ty;
+			const r = {
+				x0: cx - (wWorld * k) / 2 - 2,
+				x1: cx + (wWorld * k) / 2 + 2,
+				y0: top,
+				y1: top + lines.length * size * LABEL_LINE_HEIGHT * k,
+			};
+			if (placed.some((p) => r.x0 < p.x1 && r.x1 > p.x0 && r.y0 < p.y1 && r.y1 > p.y0)) continue;
+			placed.push(r);
+			out.push(n.id);
+		}
+		ctx.font = prev;
+		return out;
 	}
 
 	/** Refresh the label-gate's "1×" reference from the current bbox +
@@ -890,7 +981,7 @@ export class GraphCanvasRenderer {
 		if (!this.worldBBox) return;
 		const w = this.canvas.clientWidth;
 		const h = this.canvas.clientHeight;
-		if (w >= 10 && h >= 10) this.kFit = fitTransform(this.worldBBox, w, h, 40).k;
+		if (w >= 10 && h >= 10) this.kFit = fitTransform(this.labelledBBox(), w, h, FIT_INSETS).k;
 	}
 
 	destroy(): void {
@@ -1214,6 +1305,32 @@ export class GraphCanvasRenderer {
 		this.viewH = h;
 	}
 
+	/** Shafts and arrowheads for a list of edges (world units). Arguments: lines INTO an implication node are headless. */
+	private edgePaths(edges: readonly CanvasEdge[], nodeR: number): { shafts: Path2D; heads: Path2D } {
+		const shafts = new Path2D(), heads = new Path2D(), arrowLen = this.settings?.arrowLength ?? 0;
+		for (const e of edges) {
+			const a = this.nodeById.get(e.from), b = this.nodeById.get(e.to);
+			if (!a || !b) continue;
+			const intoImp = isImpNodeId(e.to), outOfImp = isImpNodeId(e.from);
+			const g = arrowGeometry(a, b, outOfImp ? 0 : nodeR, intoImp ? 0 : nodeR, arrowLen);
+			if (!g) continue;
+			shafts.moveTo(g.shaftFrom.x, g.shaftFrom.y);
+			if (intoImp) shafts.lineTo(g.tip.x, g.tip.y);
+			else {
+				shafts.lineTo(g.shaftTo.x, g.shaftTo.y);
+				heads.moveTo(g.tip.x, g.tip.y); heads.lineTo(g.left.x, g.left.y); heads.lineTo(g.right.x, g.right.y); heads.closePath();
+			}
+		}
+		return { shafts, heads };
+	}
+
+	/** The page's selected node (or null): its own edges stay drawn in a big graph. */
+	setFocusNode(id: string | null): void {
+		if (id === this.focusId) return;
+		this.focusId = id;
+		this.markDirty();
+	}
+
 	/** Derive ALL world geometry from data + visibility + settings.
 	 *  Runs only when geoVersion moves — never per frame, never per camera
 	 *  change. Zoom/pan pay zero geometry math, only rasterization. Sizes
@@ -1239,12 +1356,16 @@ export class GraphCanvasRenderer {
 		// Node discs: one Path2D, one fill() per frame. Implication nodes
 		// are pure geometry — never a disc, never a label, never picked.
 		const nodesPath = new Path2D();
+		const byColor = new Map<string, Path2D>();
 		for (const n of data.nodes) {
 			if (!isVisible(n.id) || isImpNodeId(n.id)) continue;
-			nodesPath.moveTo(n.x + nodeR, n.y);
-			nodesPath.arc(n.x, n.y, nodeR, 0, Math.PI * 2);
+			const color = n.level ? data.colors.levels?.[n.level] : undefined;
+			const path = color ? (byColor.get(color) ?? byColor.set(color, new Path2D()).get(color)!) : nodesPath;
+			path.moveTo(n.x + nodeR, n.y);
+			path.arc(n.x, n.y, nodeR, 0, Math.PI * 2);
 		}
 		this.nodesPath = nodesPath;
+		this.levelPaths = [...byColor].map(([color, path]) => ({ color, path }));
 
 		// Edge shafts + arrowheads (rendering arc, owner 2026-09-30): all
 		// arrows are PLAIN single shafts — the old double-shaft glyph is
@@ -1254,33 +1375,29 @@ export class GraphCanvasRenderer {
 		// at the center and its arrowhead lands on the conclusion's disc
 		// edge. Single-premise arguments arrive here as ordinary
 		// proposition→proposition edges and draw exactly like any arrow.
-		const arrowLen = settings.arrowLength;
-		const shafts = new Path2D();
-		const heads = new Path2D();
-		for (const e of data.edges) {
-			if (!isVisible(e.from) || !isVisible(e.to)) continue;
-			const a = this.nodeById.get(e.from);
-			const b = this.nodeById.get(e.to);
-			if (!a || !b) continue;
-			const intoImp = isImpNodeId(e.to);
-			const outOfImp = isImpNodeId(e.from);
-			const g = arrowGeometry(a, b, outOfImp ? 0 : nodeR, intoImp ? 0 : nodeR, arrowLen);
-			if (!g) continue;
-			shafts.moveTo(g.shaftFrom.x, g.shaftFrom.y);
-			if (intoImp) {
-				// toRadius 0 put the tip AT the imp node's center: the
-				// headless shaft terminates there (no head triangle).
-				shafts.lineTo(g.tip.x, g.tip.y);
-			} else {
-				shafts.lineTo(g.shaftTo.x, g.shaftTo.y);
-				heads.moveTo(g.tip.x, g.tip.y);
-				heads.lineTo(g.left.x, g.left.y);
-				heads.lineTo(g.right.x, g.right.y);
-				heads.closePath();
-			}
+		// A big graph draws NO edge by default (a tangle of straight lines says nothing): the full path is built only for a small graph.
+		// Everything else gets an index by endpoint, so a hovered or selected node's own edges are one lookup.
+		const small = data.nodes.length <= SMALL_GRAPH_NODES;
+		const drawable = data.edges.filter((e) => isVisible(e.from) && isVisible(e.to));
+		const paths = this.edgePaths(small ? drawable : [], nodeR);
+		this.shaftsPath = paths.shafts;
+		this.headsPath = paths.heads;
+		this.edgesOf = new Map();
+		if (!small) for (const e of drawable) for (const id of [e.from, e.to]) (this.edgesOf.get(id) ?? this.edgesOf.set(id, []).get(id)!).push(e);
+		// Cluster-to-cluster: count links between clusters, keep only the pairs clearly above what sizes predict, a few per cluster.
+		const clusterOf = new Map<string, string>();
+		for (const c of data.clusters) for (const id of c.members) clusterOf.set(id, c.id);
+		const pair = new Map<string, { a: string; b: string; n: number }>(), degree = new Map<string, number>();
+		let total = 0;
+		for (const e of drawable) {
+			const ca = clusterOf.get(e.from), cb = clusterOf.get(e.to);
+			if (!ca || !cb) continue;
+			total++; degree.set(ca, (degree.get(ca) ?? 0) + 1); degree.set(cb, (degree.get(cb) ?? 0) + 1);
+			if (ca === cb) continue;
+			const [a, b] = ca < cb ? [ca, cb] : [cb, ca], k = `${a}|${b}`;
+			(pair.get(k) ?? pair.set(k, { a, b, n: 0 }).get(k)!).n++;
 		}
-		this.shaftsPath = shafts;
-		this.headsPath = heads;
+		this.clusterLinks = small ? [] : keepByLift([...pair.values()], degree, total, { minLinks: 2 }).map((p) => ({ a: p.a, b: p.b, w: p.w }));
 
 		// Cluster regions are NOT built here: they rasterize into their own
 		// low-res bitmap (see buildRegions), on their own rebuild schedule
@@ -1632,7 +1749,7 @@ export class GraphCanvasRenderer {
 		ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * tx, dpr * ty);
 
 		const ratio = zoomRatioOf(this.kFit, k);
-		const nodeAlpha = labelAlpha(ratio, settings.labelZoom);
+		const nodeAlpha = data.nodes.length <= SMALL_GRAPH_NODES ? 1 : labelAlpha(ratio, settings.labelZoom);
 		const regionAlpha = 1 - nodeAlpha;
 		const { nodeR, glowOuter } = this.world;
 
@@ -1659,22 +1776,35 @@ export class GraphCanvasRenderer {
 			ctx.lineCap = "round";
 			ctx.stroke(this.shaftsPath);
 			ctx.fill(this.headsPath);
+			// Big graph: only the hovered and the selected node's own edges (a handful).
+			const own = new Set<CanvasEdge>();
+			for (const id of [this.focusId, this.hoverFade > 0.02 ? this.hoverNode?.id : null]) if (id) for (const e of this.edgesOf.get(id) ?? []) own.add(e);
+			if (own.size) {
+				const p = this.edgePaths([...own], nodeR);
+				ctx.strokeStyle = data.colors.hoverText; ctx.fillStyle = data.colors.hoverText; ctx.lineWidth = (settings.edgeWidth * 1.5) / k;
+				ctx.stroke(p.shafts); ctx.fill(p.heads);
+			}
 		}
 
-		// 4. Nodes: one cached Path2D, one fill.
+		// 4. Nodes: one cached Path2D, one fill; then one per learner-model level color.
 		ctx.fillStyle = data.colors.node;
 		ctx.fill(this.nodesPath);
+		for (const lp of this.levelPaths) {
+			ctx.fillStyle = lp.color;
+			ctx.fill(lp.path);
+		}
 
 		// 6. Node labels — one global gate, faded together. World-scaled
 		// with the graph (they grow as you zoom in, Obsidian-style).
 		if (nodeAlpha > 0.01) {
 			ctx.save();
 			ctx.globalAlpha = nodeAlpha;
-			ctx.font = this.worldLabelFont;
-			for (const [id, lines] of this.labelLines) {
+			for (const id of this.visibleLabelIds(k, tx, ty)) {
 				const n = this.nodeById.get(id);
-				if (!n) continue;
-				drawNameLines(ctx, n.x, n.y, lines, this.world, data.colors.label);
+				const lines = this.labelLines.get(id);
+				if (!n || !lines) continue;
+				ctx.font = this.screenLabelFont(k);
+				drawNameLines(ctx, n.x, n.y, lines, this.screenWorld(k), data.colors.label);
 			}
 			ctx.restore();
 		}
@@ -1698,8 +1828,8 @@ export class GraphCanvasRenderer {
 				ctx.fill("evenodd");
 				ctx.save();
 				ctx.globalAlpha = this.hoverFade;
-				ctx.font = this.worldLabelFont;
-				drawNameLines(ctx, n.x, n.y, this.labelLines.get(n.id) ?? [], this.world, data.colors.hoverText);
+				ctx.font = this.screenLabelFont(k);
+				drawNameLines(ctx, n.x, n.y, this.labelLines.get(n.id) ?? [], this.screenWorld(k), data.colors.hoverText);
 				ctx.restore();
 			}
 		}
@@ -1717,15 +1847,35 @@ export class GraphCanvasRenderer {
 		if (settings.clusterLabels && regionAlpha > 0.01) {
 			ctx.save();
 			ctx.globalAlpha = regionAlpha;
-			ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize / k}px ${data.fontFamily}`;
+			// Connections between clusters: only the few that stand out from what sizes predict, thin and calm, under the names.
+			if (this.clusterLinks.length && settings.edgeWidth > 0) {
+				const at = new Map(this.regionMeta.map((rm) => [rm.id, rm]));
+				ctx.lineCap = "round";
+				for (const l of this.clusterLinks) {
+					const A = at.get(l.a), B = at.get(l.b);
+					if (!A || !B) continue;
+					ctx.strokeStyle = `rgba(190,205,240,${0.1 + 0.25 * l.w})`; ctx.lineWidth = (0.8 + 1.6 * l.w) / k;
+					ctx.beginPath(); ctx.moveTo(A.cx, A.cy); ctx.lineTo(B.cx, B.cy); ctx.stroke();
+				}
+			}
+			const px = settings.clusterLabelSize;
+			ctx.font = `${LABEL_WEIGHT} ${px}px ${data.fontFamily}`;
+			const wOf = (lines: string[]) => { const key = lines.join("\u0000"); let w = this.labelWidths.get(key); if (w === undefined) { w = Math.max(...lines.map((t) => ctx.measureText(t).width)); this.labelWidths.set(key, w); } return w; };
+			ctx.font = `${LABEL_WEIGHT} ${px / k}px ${data.fontFamily}`;
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";
-			// Screen px ÷ k = world units — the lines stay evenly spaced
-			// at a constant on-screen pitch at any zoom.
+			// Screen px / k = world units: the lines stay evenly spaced at a constant on-screen pitch at any zoom.
 			const lineH = (settings.clusterLabelSize * REGION_LABEL_LINE_HEIGHT) / k;
-			for (const rm of this.regionMeta) {
+			// Names never overlap: the biggest cluster claims its spot first, a name that would land on a claimed one is skipped.
+			const size = new Map(data.clusters.map((c) => [c.id, c.members.length]));
+			const claimed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+			for (const rm of [...this.regionMeta].sort((p, q) => (size.get(q.id) ?? 0) - (size.get(p.id) ?? 0))) {
 				if (!rm.lines) continue;
-				ctx.fillStyle = `hsla(${rm.hue}, 55%, 78%, 0.85)`;
+				const sxp = rm.cx * k + tx, syp = rm.cy * k + ty, hw = wOf(rm.lines) / 2 + 4, hh = (rm.lines.length * px * REGION_LABEL_LINE_HEIGHT) / 2 + 2;
+				if (sxp + hw < 0 || sxp - hw > w || syp + hh < 0 || syp - hh > h) continue;
+				if (claimed.some((c) => sxp - hw < c.x1 && sxp + hw > c.x0 && syp - hh < c.y1 && syp + hh > c.y0)) continue;
+				claimed.push({ x0: sxp - hw, x1: sxp + hw, y0: syp - hh, y1: syp + hh });
+				ctx.fillStyle = `hsla(${rm.hue}, 55%, 78%, 0.95)`;
 				const firstOffset = (-(rm.lines.length - 1) / 2) * lineH;
 				for (let i = 0; i < rm.lines.length; i++) {
 					ctx.fillText(rm.lines[i]!, rm.cx, rm.cy + firstOffset + i * lineH);

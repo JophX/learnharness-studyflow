@@ -27,29 +27,31 @@
 	outline: none;
 }
 
-/* Palette (owner's hexes): main #141414, raised #1C1C1C, edges #434343.
-   Mono chrome = JetBrains Mono; prose = Source Sans 3; titles = CMU Serif. */
+/* Palette (redesign, 11 Nov): a blackboard. Slate with a trace of green (#141816), the ledge under it for the sidebar (#0f1311),
+   chalk for text (#e8eae3), dust for quiet text (#8b948d), soft rules (#29302c), and one stick of yellow chalk (#e9c46a) for the
+   thing to do next. Chrome and prose = Source Sans 3; titles = Newsreader; mono only for code. */
 :root {
 	color-scheme: dark;
 	--radius: 8px;
-	--background: #141414;
-	--foreground: #e6e6e6;
-	--card: #1c1c1c;
-	--card-foreground: #e6e6e6;
-	--popover: #1c1c1c;
-	--popover-foreground: #e6e6e6;
-	--primary: #e6e6e6;
-	--primary-foreground: #141414;
-	--secondary: #1c1c1c;
-	--secondary-foreground: #e6e6e6;
-	--muted: #1c1c1c;
-	--muted-foreground: #8d8d8d;
-	--accent: #2a2a2a;
-	--accent-foreground: #e6e6e6;
+	--background: #141816;
+	--ledge: #0f1311;
+	--foreground: #e8eae3;
+	--card: #1a1f1c;
+	--card-foreground: #e8eae3;
+	--popover: #1a1f1c;
+	--popover-foreground: #e8eae3;
+	--primary: #e9c46a;
+	--primary-foreground: #1b1806;
+	--secondary: #1a1f1c;
+	--secondary-foreground: #e8eae3;
+	--muted: #1a1f1c;
+	--muted-foreground: #8b948d;
+	--accent: #212724;
+	--accent-foreground: #e8eae3;
 	--destructive: oklch(0.704 0.191 22.216);
-	--border: #434343;
-	--input: #434343;
-	--ring: #8d8d8d;
+	--border: #29302c;
+	--input: #39413c;
+	--ring: #8b948d;
 	/* Emphasis inks default to the REGULAR TEXT COLOR (owner ruling,
 	   appearance wave 2026-09-26 — the old #ee928c/#6fa9d6 factory
 	   emphasis colors are gone). Explicit overrides land via the
@@ -65,29 +67,36 @@
 	--lh-prose-leading: 1.5;
 	/* Markdown heading weight (appearance settings; 900 = the Black cut). */
 	--lh-heading-weight: 900;
+	/* KNOWLEDGE COLOURS (X8): the concept map's approved legend is the source of truth (its gradient stops: not yet, learning, known well).
+	   shaky is coral; on the map it stays a dashed rim. "Not studied" is always drawn hollow. */
+	--know-none: #8a9cd6;
+	--know-learning: #5c96e6;
+	--know-solid: #ecc864;
+	--know-shaky: #ff7a6b;
 }
 
 /* The app is always dark (<html class="dark">); mirror the same values so
    the block stays coherent under Tailwind's variant. */
 .dark {
-	--background: #141414;
-	--foreground: #e6e6e6;
-	--card: #1c1c1c;
-	--card-foreground: #e6e6e6;
-	--popover: #1c1c1c;
-	--popover-foreground: #e6e6e6;
-	--primary: #e6e6e6;
-	--primary-foreground: #141414;
-	--secondary: #1c1c1c;
-	--secondary-foreground: #e6e6e6;
-	--muted: #1c1c1c;
-	--muted-foreground: #8d8d8d;
-	--accent: #2a2a2a;
-	--accent-foreground: #e6e6e6;
+	--background: #141816;
+	--ledge: #0f1311;
+	--foreground: #e8eae3;
+	--card: #1a1f1c;
+	--card-foreground: #e8eae3;
+	--popover: #1a1f1c;
+	--popover-foreground: #e8eae3;
+	--primary: #e9c46a;
+	--primary-foreground: #1b1806;
+	--secondary: #1a1f1c;
+	--secondary-foreground: #e8eae3;
+	--muted: #1a1f1c;
+	--muted-foreground: #8b948d;
+	--accent: #212724;
+	--accent-foreground: #e8eae3;
 	--destructive: oklch(0.704 0.191 22.216);
-	--border: #434343;
-	--input: #434343;
-	--ring: #8d8d8d;
+	--border: #29302c;
+	--input: #39413c;
+	--ring: #8b948d;
 	/* Same emphasis ruling as the block above: unset = text color. */
 	--lh-ink-strong: var(--foreground);
 	--lh-ink-italic: var(--foreground);
@@ -118,7 +127,11 @@
 	   fonts: `font-mono`/`font-sans` utilities would otherwise fall to the
 	   SYSTEM stacks — a fourth font the app never chose — and streamdown's
 	   code-block chrome + mermaid-error + demo-card all use them. */
-	--font-ui: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+	/* Chrome speaks in the same sans as the prose (redesign, 11 Nov: small bold mono labels read as a terminal, not a study desk). Mono is for code only. */
+	--font-ui: var(--font-sans3), ui-sans-serif, system-ui, sans-serif;
+	--font-display: var(--font-newsreader), "Newsreader", Georgia, serif;
+	--color-ledge: var(--ledge);
+	--color-rule-strong: var(--input);
 	--font-prose: var(--font-sans3), ui-sans-serif, system-ui, sans-serif;
 	--font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 	--font-sans: var(--font-sans3), ui-sans-serif, system-ui, sans-serif;
@@ -135,9 +148,9 @@
 	   toggle write a runtime --font-title no consumer ever read (owner, fix
 	   wave: toggle looked dead). Non-inline emits :root { --font-title: … }
 	   and the utility reads var(--font-title) — appearance overrides win. */
-	--text-xs: 11px;
+	--text-xs: 12px;
 	--text-xs--line-height: 1.4;
-	--text-sm: 12.5px;
+	--text-sm: 13px;
 	--text-sm--line-height: 1.4;
 	--text-base: 14px;
 	--text-base--line-height: 1.45;
@@ -150,6 +163,11 @@
 	--text-3xl: 32px;
 	--text-3xl--line-height: 1.25;
 	/* Radii ladder — 4/8/12/16 multiples of the 4px base. */
+	/* Named breakpoint in rem: Tailwind 4 sorts px arbitrary breakpoints BEFORE rem ones, so a 1900px arbitrary breakpoint lost to 2xl. 118.75rem = 1900px. */
+	--breakpoint-3xl: 118.75rem;
+	/* Width system (review B X2), the one place: read = prose, forms, dock; page = structured pages. Use max-w-read / max-w-page. */
+	--container-read: 46rem;
+	--container-page: 120rem;
 	--radius-sm: 4px;
 	--radius-md: 8px;
 	--radius-lg: 12px;
@@ -173,6 +191,10 @@
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--ring);
+	--color-know-none: var(--know-none);
+	--color-know-learning: var(--know-learning);
+	--color-know-solid: var(--know-solid);
+	--color-know-shaky: var(--know-shaky);
 }
 
 * {
@@ -182,7 +204,131 @@
 body {
 	background: var(--color-background);
 	color: var(--color-foreground);
-	font-family: var(--font-ui);
+	font-family: var(--font-prose);
+}
+
+/* TEXT ROLES (design pass X3). Body is the sans (Source Sans 3); mono (font-mono) is for small metadata, times, keys and code.
+   Quiet text never goes below --muted-foreground (#8d8d8d, 5.5:1 on #141414); labels use #a3a3a3 (7.3:1). */
+.lh-copy {
+	font-family: var(--font-prose);
+	font-size: 16px;
+	line-height: 1.5;
+}
+.lh-meta {
+	font-family: var(--font-prose);
+	font-size: 13px;
+	line-height: 1.4;
+	color: var(--muted-foreground);
+}
+.lh-label {
+	font-family: var(--font-prose);
+	font-size: 13.5px;
+	line-height: 1.3;
+	font-weight: 600;
+	letter-spacing: 0.005em;
+	color: var(--muted-foreground);
+}
+/* A page says its name once, in the serif: the one display voice of the app. */
+.lh-title {
+	font-family: var(--font-display);
+	font-size: 40px;
+	line-height: 1.12;
+	font-weight: 500;
+	letter-spacing: -0.012em;
+}
+/* In the top bar (a chat's name) the same voice at bar size. */
+.lh-wco-gutter .lh-title {
+	font-size: 21px;
+	line-height: 1.3;
+}
+/* The sentence under a page title. */
+.lh-lede {
+	font-family: var(--font-prose);
+	font-size: 18px;
+	line-height: 1.45;
+	color: #bcc3bb;
+}
+/* A section inside a page: a quiet label, an optional aside at the right end, rows under one soft rule. */
+.lh-section-head {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	margin-bottom: 6px;
+}
+.lh-rows {
+	border-top: 1px solid var(--border);
+}
+.lh-rows > * {
+	border-bottom: 1px solid var(--border);
+}
+.lh-quiet-link {
+	color: var(--muted-foreground);
+	font-size: 14px;
+	text-decoration: underline;
+	text-decoration-color: var(--input);
+	text-underline-offset: 3px;
+}
+.lh-quiet-link:hover {
+	color: var(--foreground);
+}
+
+/* The one thing a row lets you do, as a word: chalk with a soft underline. A second, lesser choice is plain quiet text. */
+.lh-act {
+	color: var(--foreground);
+	text-decoration: underline;
+	text-decoration-color: var(--input);
+	text-underline-offset: 3px;
+}
+.lh-act:hover {
+	text-decoration-color: var(--foreground);
+}
+.lh-act:disabled {
+	opacity: 0.5;
+}
+/* A row in a list (round 2, 12 Nov): what leads it (a time, a day, a dot), the line itself with a quiet second line, and one
+   quiet word at the end that wakes when the row is pointed at. No outlined buttons inside lists. */
+.lh-row {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 12px 0;
+}
+.lh-row-lead {
+	width: 92px;
+	flex: none;
+	color: var(--muted-foreground);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.lh-row-lead:empty {
+	display: none;
+}
+.lh-sub {
+	display: block;
+	color: var(--muted-foreground);
+	font-size: 13.5px;
+	line-height: 1.4;
+}
+.lh-row-go {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 7px;
+	padding: 4px 0 4px 12px;
+	color: var(--muted-foreground);
+	font-size: 14px;
+	white-space: nowrap;
+}
+.lh-row:hover .lh-row-go,
+.lh-row-go:hover {
+	color: var(--foreground);
+	text-decoration: underline;
+	text-decoration-color: var(--input);
+	text-underline-offset: 3px;
+}
+.lh-row-go.lh-row-go-on {
+	color: var(--foreground);
 }
 
 /* Teaching prose (the markdown renderer's container gets .lh-prose):
@@ -201,7 +347,7 @@ body {
    font takes it, and CMU (a single 700 face) snaps to its nearest
    available weight — the same rendering it already had. */
 .font-title {
-	font-weight: 900;
+	font-weight: 600;
 }
 
 .lh-prose :where(strong, b) {
@@ -306,10 +452,12 @@ body {
 	--color-sidebar: var(--card);
 }
 
-/* Mermaid diagrams: keep wide charts inside the content column. Mermaid
- * inlines a px max-width on the svg, so !important is required to win. */
+/* Mermaid in the message flow: its holder is sized in px (natural width at the session's text size, components/mermaid-fit.ts)
+ * and the svg fills it. Mermaid inlines a px max-width on the svg, so !important is required to win. The svg never scales
+ * itself to the column: a wide chart scrolls inside its frame instead of shrinking its text. */
 [data-streamdown="mermaid"] svg {
-	max-width: 100% !important;
+	max-width: none !important;
+	width: 100% !important;
 	height: auto !important;
 }
 
@@ -363,6 +511,12 @@ body {
 	   max-width cap: a max-width would squish-wrap wide tables instead of
 	   letting the md-blocks overflow-x scroller carry them. */
 	width: max-content;
+	/* Cap at the column: long cell text WRAPS (cells are white-space normal,
+	   overflow-wrap:break-word — unlike `anywhere` it keeps min-content at the
+	   longest token), and only a single unbreakable token wider than the
+	   column pushes the table past 100% so the wrapper's overflow-x scroller
+	   carries it. */
+	max-width: 100%;
 	/* Tables run at the SESSION prose size (owner note, 2026-09-19: they
 	   visibly lagged the 16px chat text at streamdown's 12.5px text-sm).
 	   Unlayered CSS beats the cells' own utility-layer text-sm, and the
@@ -370,6 +524,9 @@ body {
 	font-size: var(--lh-prose-size);
 }
 [data-streamdown="table"] :where(th, td) {
+	white-space: normal;
+	overflow-wrap: break-word;
+	word-break: normal;
 	font-size: inherit;
 }
 /* Column separators: a hairline left rule on every cell but the first in
@@ -564,7 +721,7 @@ body {
    session-name-serif toggle overrides this var at runtime, so the
    .font-title utility must read it through var(), not carry a baked copy. */
 @theme {
-	--font-title: "lh-cmu", serif;
+	--font-title: var(--font-newsreader), "Newsreader", Georgia, serif;
 }
 
 /* Card enter (owner round, 2026-10-05): the transcript cards' one-shot
@@ -601,4 +758,157 @@ body {
 	background-color: var(--accent);
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
+}
+
+/* Words searched for, highlighted in the reader (CSS Custom Highlight API; components/doc-reader.tsx). */
+::highlight(lh-search) {
+	background-color: rgb(251 191 36 / 0.35);
+	color: inherit;
+}
+
+/* Phone: every tap target is at least 40px tall (links inside running text keep their line height). */
+@media (max-width: 767px) {
+	button:not([data-slot="tooltip-trigger"]),
+	summary,
+	select,
+	input:not([type="checkbox"]):not([type="radio"]) {
+		min-height: 40px;
+	}
+}
+
+/* Settings speak in the app's own sans, like every other page; the mono
+   utilities used for keys and menus inside it fall back to the body face. */
+.lh-settings .font-ui,
+.lh-settings .font-mono {
+	font-family: var(--font-prose);
+}
+
+/* ===== task tree (components/task-tree-panel.tsx): extracted verbatim by scripts/render-task-tree.mjs, keep self-contained ===== */
+.tt {
+	--tt-panel: #111513;
+	--tt-line: #262d29;
+	--tt-ink: #e6e6e6;
+	--tt-ink-2: #b9b9b9;
+	--tt-muted: #8a8a8a;
+	--tt-faint: #6a6a6a;
+	--tt-thread: #8db6e6;
+	--tt-explored: #a99cdb;
+	--tt-done: #8b8b8b;
+	--tt-edge-done: #4b4b4b;
+	--tt-edge-ahead: #343434;
+	--tt-dot-ahead: #4a4a4a;
+	--tt-now-ink: #dce9fa;
+	--tt-ahead-ink: #7a7a7a;
+	--tt-serif: var(--font-newsreader), "Newsreader", Georgia, serif;
+	background: var(--tt-panel);
+	color: var(--tt-ink);
+	position: relative;
+	overflow: hidden;
+	min-height: 0;
+	flex-direction: column;
+	font-family: var(--font-prose, "Source Sans 3", ui-sans-serif, system-ui, sans-serif);
+}
+html:not(.dark) .tt {
+	--tt-panel: #f6f5f2;
+	--tt-line: #e2dfd8;
+	--tt-ink: #1f1f1f;
+	--tt-ink-2: #4a4a4a;
+	--tt-muted: #6f6f6f;
+	--tt-faint: #8d8d8d;
+	--tt-thread: #2f6db3;
+	--tt-explored: #7461b8;
+	--tt-done: #7d7d7d;
+	--tt-edge-done: #bdbdbd;
+	--tt-edge-ahead: #d3d0c8;
+	--tt-dot-ahead: #b3b0a8;
+	--tt-now-ink: #14416f;
+	--tt-ahead-ink: #8a8a8a;
+}
+.tt-glow { position: absolute; width: 320px; height: 320px; border-radius: 50%; pointer-events: none;
+	background: radial-gradient(closest-side, color-mix(in srgb, var(--tt-thread) 10%, transparent), color-mix(in srgb, var(--tt-thread) 4%, transparent) 55%, transparent);
+	transform: translate(-50%, -50%); transition: left .9s cubic-bezier(.3,.7,.2,1), top .9s cubic-bezier(.3,.7,.2,1); }
+.tt-now { position: relative; padding: 16px 24px 14px; border-bottom: 1px solid var(--tt-line); }
+.tt-now .tt-k { font-size: 12.5px; color: var(--tt-muted); }
+.tt-now .tt-say { font: 400 21px/1.28 var(--tt-serif); color: var(--tt-ink); margin: 2px 0 10px; letter-spacing: -0.005em; }
+.tt-now .tt-say.tt-swap { animation: tt-in .5s ease both; }
+.tt-now .tt-rel { display: grid; grid-template-columns: 52px 1fr; row-gap: 3px; font-size: 13.5px; color: var(--tt-ink-2); }
+.tt-now .tt-rel span:nth-child(odd) { color: var(--tt-muted); }
+.tt-wrap { position: relative; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #333 transparent; }
+.tt-tree { position: relative; }
+.tt-tree svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.tt-edge { fill: none; stroke-linecap: round; }
+.tt-edge.done { stroke: var(--tt-edge-done); stroke-width: 1.5; }
+.tt-edge.ahead { stroke: var(--tt-edge-ahead); stroke-width: 1.5; stroke-dasharray: 2 5; }
+.tt-edge.thread { stroke: var(--tt-thread); stroke-width: 2; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--tt-thread) 45%, transparent)); }
+.tt-edge.tried { stroke: var(--tt-explored); stroke-width: 1.5; stroke-dasharray: 1 4; opacity: .8; }
+.tt-edge.merge { stroke: var(--tt-explored); stroke-width: 1.5; opacity: .45; }
+.tt-dot { stroke-width: 1.6; transition: fill .6s ease, stroke .6s ease; }
+.tt-dot.done { fill: var(--tt-done); stroke: var(--tt-done); }
+.tt-dot.active { fill: var(--tt-panel); stroke: var(--tt-thread); stroke-width: 2; }
+.tt-dot.now { fill: var(--tt-thread); stroke: var(--tt-thread); }
+.tt-dot.ahead { fill: var(--tt-panel); stroke: var(--tt-dot-ahead); }
+.tt-dot.tried { fill: var(--tt-panel); stroke: var(--tt-explored); }
+.tt-halo { fill: none; stroke: var(--tt-thread); stroke-width: 1.2; opacity: .5; transform-box: fill-box; transform-origin: center; animation: tt-breathe 3.6s ease-in-out infinite; }
+@keyframes tt-breathe { 0%, 100% { transform: scale(1); opacity: .55; } 50% { transform: scale(1.5); opacity: .12; } }
+.tt-node { position: absolute; right: 16px; display: flex; flex-direction: column; justify-content: center; cursor: default; }
+.tt-node .tt-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tt-node .tt-t { min-width: 0; overflow-wrap: anywhere; }
+.tt-node .tt-aside { margin-left: auto; padding-left: 8px; font-size: 12.5px; color: var(--tt-faint); white-space: nowrap; }
+.tt-node.tt-folds { cursor: pointer; }
+.tt-node.tt-folds:hover .tt-t { color: var(--tt-ink); }
+.tt-d0 .tt-t { font: 500 17px/1.25 var(--tt-serif); color: var(--tt-ink); }
+.tt-d1 .tt-t { font: 400 17px/1.25 var(--tt-serif); }
+.tt-d2 .tt-t { font-size: 15px; line-height: 19px; }
+.tt-d3 .tt-t, .tt-d4 .tt-t, .tt-d5 .tt-t, .tt-d6 .tt-t, .tt-d7 .tt-t { font-size: 14.5px; line-height: 18px; }
+.tt-st-done .tt-t { color: var(--tt-ink-2); }
+.tt-st-active .tt-t { color: var(--tt-ink); }
+.tt-d2.tt-st-active .tt-t, .tt-d3.tt-st-active .tt-t { font-weight: 500; }
+.tt-st-now .tt-t { color: var(--tt-now-ink); font-weight: 600; }
+.tt-st-ahead .tt-t { color: var(--tt-ahead-ink); }
+.tt-st-tried .tt-t { color: var(--tt-explored); font-style: italic; }
+.tt-d1.tt-st-ahead .tt-t { color: var(--tt-muted); }
+.tt-legend { padding: 9px 24px 11px; border-top: 1px solid var(--tt-line); display: flex; gap: 16px; font-size: 12px; color: var(--tt-faint); flex-wrap: wrap; }
+.tt-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tt-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+@keyframes tt-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tt *, .tt *::before, .tt *::after { animation: none !important; transition: none !important; } }
+/* ===== end task tree ===== */
+
+/* ===== round 2 (12 Nov): the pages that were not covered in round 1 ===== */
+/* A question the learner answers: the serif at reading size. */
+.lh-question {
+	font-family: var(--font-display);
+	font-size: 29px;
+	line-height: 1.22;
+	font-weight: 500;
+	letter-spacing: -0.008em;
+	max-width: 30ch;
+}
+/* A place to write: a soft box, the strong edge only on focus. */
+.lh-box {
+	border: 1px solid var(--input);
+	background: var(--card);
+	border-radius: 14px;
+}
+.lh-box:focus-within {
+	border-color: color-mix(in srgb, var(--foreground) 45%, transparent);
+}
+/* What a source says: a quiet rule at the left, not a card. */
+.lh-note {
+	border-left: 2px solid var(--input);
+	padding-left: 18px;
+}
+/* A quiet word that acts (choose, change, forget): dust until pointed at. */
+.lh-quiet {
+	color: var(--muted-foreground);
+	font-size: 14px;
+}
+.lh-quiet:hover {
+	color: var(--foreground);
+}
+/* A small word on the right of a section head, a row or the top bar. */
+.lh-aside {
+	margin-left: auto;
+	color: var(--muted-foreground);
+	font-size: 14px;
 }

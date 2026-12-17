@@ -1,0 +1,459 @@
+<title>WarRoom Academy</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Serif:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4f1e8; --surface:#fbfaf5; --surface-2:#efebdf; --ink:#1d1f17; --ink-2:#4a4c40; --muted:#6b6c60;
+  --line:#dcd6c3; --line-2:#cbc4ad; --olive:#4f5d2f; --olive-soft:#e3e6d2; --amber:#b7791f; --amber-ink:#8a5a12; --amber-soft:#f3e6cc;
+  --blue:#2f6db5; --good:#2a7343; --good-soft:#dcebdf; --bad:#b3361f; --bad-soft:#f5ddd6;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --grid:#e1e0d9; --base:#c3c2b7;
+  --code-bg:#f0ede2; --tok-k:#7a3e9d; --tok-s:#2a7343; --tok-c:#8a8a7a; --tok-n:#b0541a; --tok-f:#2f6db5; --tok-b:#8a5a12;
+  --shadow:0 1px 2px rgba(40,38,20,.06),0 4px 16px rgba(40,38,20,.05);
+  --serif:"IBM Plex Serif",Georgia,serif; --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#12140f; --surface:#1a1d16; --surface-2:#22261d; --ink:#ecead9; --ink-2:#c4c2ae; --muted:#8b8b78;
+    --line:#33382b; --line-2:#444a39; --olive:#a3b56b; --olive-soft:#2a3120; --amber:#e0a246; --amber-ink:#e0a246; --amber-soft:#3a2f1a;
+    --blue:#6aa2e8; --good:#6cc08a; --good-soft:#1e3326; --bad:#ec7f6b; --bad-soft:#3d2420;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --grid:#2c2c2a; --base:#383835;
+    --code-bg:#161912; --tok-k:#c79be0; --tok-s:#8fd19e; --tok-c:#7d7e6c; --tok-n:#f0a36b; --tok-f:#8bb8f0; --tok-b:#e0b464;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12140f; --surface:#1a1d16; --surface-2:#22261d; --ink:#ecead9; --ink-2:#c4c2ae; --muted:#8b8b78;
+  --line:#33382b; --line-2:#444a39; --olive:#a3b56b; --olive-soft:#2a3120; --amber:#e0a246; --amber-ink:#e0a246; --amber-soft:#3a2f1a;
+  --blue:#6aa2e8; --good:#6cc08a; --good-soft:#1e3326; --bad:#ec7f6b; --bad-soft:#3d2420;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --grid:#2c2c2a; --base:#383835;
+  --code-bg:#161912; --tok-k:#c79be0; --tok-s:#8fd19e; --tok-c:#7d7e6c; --tok-n:#f0a36b; --tok-f:#8bb8f0; --tok-b:#e0b464;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans)}
+a{color:var(--blue);text-underline-offset:2px}
+a:hover{text-decoration-thickness:2px}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+[hidden]{display:none!important}
+.muted{color:var(--muted)} .small{font-size:13px} .mono{font-family:var(--mono)}
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math;font-size:1.08em}
+
+/* ---------- shell ---------- */
+#app{display:grid;grid-template-columns:292px minmax(0,1fr);min-height:100vh}
+#topbar{display:none}
+#nav{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);padding:20px 14px 16px max(14px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:14px}
+.brand{display:flex;gap:11px;align-items:center;padding:2px 6px 6px;cursor:pointer}
+.logo{width:38px;height:38px;border-radius:9px;background:var(--olive);color:var(--surface);display:grid;place-items:center;font:700 14px/1 var(--mono);letter-spacing:.5px;flex:none}
+.brand-t{font:700 16px/1.2 var(--sans);letter-spacing:.2px}
+.brand-s{font-size:12.5px;color:var(--muted)}
+#navlist{display:flex;flex-direction:column;gap:2px}
+.nav-home{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:7px;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+.nav-part{margin:12px 10px 4px;font:600 11px/1.3 var(--mono);letter-spacing:1.2px;text-transform:uppercase;color:var(--muted)}
+.nav-mod{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:6px;padding:6px 10px;border-radius:7px;color:var(--ink-2);text-decoration:none;font-size:14px;line-height:1.3}
+.nav-mod .n{font:500 12px/1 var(--mono);color:var(--muted)}
+.nav-mod .pg{font:500 11px/1 var(--mono);color:var(--muted)}
+.nav-mod.planned{color:var(--muted)}
+.nav-mod:hover,.nav-home:hover{background:var(--surface-2)}
+.nav-mod.on,.nav-home.on{background:var(--olive-soft);color:var(--ink)}
+.nav-mod.on .n{color:var(--olive)}
+.pbar{height:3px;border-radius:2px;background:var(--line);overflow:hidden;grid-column:2/4;margin-top:3px}
+.pbar i{display:block;height:100%;background:var(--olive);width:0}
+.navfoot{margin-top:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 6px 0;border-top:1px solid var(--line)}
+#main{min-width:0;padding:0 max(16px,env(safe-area-inset-right)) 80px max(16px,env(safe-area-inset-left))}
+.page{max-width:900px;margin:0 auto}
+.scrim{display:none}
+
+@media (max-width:900px){
+  #app{grid-template-columns:1fr}
+  #topbar{display:flex;position:sticky;top:0;z-index:30;align-items:center;gap:10px;padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));background:var(--surface);border-bottom:1px solid var(--line)}
+  #topbar .brand-s{font-weight:600;color:var(--ink);font-size:14px}
+  #nav{position:fixed;z-index:50;left:0;top:0;width:min(310px,88vw);transform:translateX(-102%);transition:transform .22s ease;box-shadow:var(--shadow)}
+  body.navopen #nav{transform:none}
+  body.navopen .scrim{display:block;position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.35)}
+}
+
+/* ---------- type ---------- */
+h1,h2,h3,h4{font-family:var(--sans);line-height:1.25;letter-spacing:-.005em;margin:0}
+h1{font-size:clamp(28px,4.2vw,40px);font-weight:700}
+h2{font-size:24px;font-weight:650;margin:34px 0 12px}
+h3{font-size:19px;font-weight:600;margin:28px 0 8px}
+h4{font-size:16px;font-weight:600;margin:20px 0 6px}
+.prose{font-family:var(--serif);font-size:17px;line-height:1.7}
+.prose p,.prose ul,.prose ol{margin:0 0 14px}
+.prose li{margin:4px 0}
+.prose h3,.prose h4{font-family:var(--sans)}
+.prose code,.inl{font:14.5px/1.4 var(--mono);background:var(--code-bg);padding:1px 5px;border-radius:4px;border:1px solid var(--line)}
+:not(pre)>code,.inl{overflow-wrap:anywhere}
+.kicker{font:600 12px/1.3 var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--amber-ink)}
+.lede{font-family:var(--serif);font-size:19px;line-height:1.6;color:var(--ink-2);margin:12px 0 0}
+hr.rule{border:0;border-top:1px solid var(--line);margin:28px 0}
+
+/* ---------- home ---------- */
+.hero{padding:44px 0 18px}
+.hero .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font:500 12.5px/1.3 var(--sans);color:var(--ink-2);background:var(--surface)}
+.chip.on{background:var(--olive);border-color:var(--olive);color:var(--surface)}
+button.chip{cursor:pointer}
+.toc{display:flex;flex-wrap:wrap;gap:6px;margin:22px 0 4px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
+.card h4{margin-top:0}
+.card.flat{box-shadow:none}
+ul.ticks{list-style:none;padding:0;margin:0}
+ul.ticks li{padding-left:22px;position:relative;margin:6px 0}
+ul.ticks li::before{content:"";position:absolute;left:3px;top:.62em;width:8px;height:8px;border-radius:2px;background:var(--olive)}
+ul.ticks.miss li::before{background:var(--amber)}
+.steps{counter-reset:st;list-style:none;padding:0;margin:0}
+.steps>li{counter-increment:st;position:relative;padding:2px 0 14px 40px}
+.steps>li::before{content:counter(st);position:absolute;left:0;top:1px;width:26px;height:26px;border-radius:50%;background:var(--olive-soft);color:var(--olive);font:600 13px/26px var(--mono);text-align:center}
+.secgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.secgrid div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface)}
+.secgrid b{display:block;font:600 12px/1.4 var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--olive)}
+.secgrid span{font-size:14px;color:var(--ink-2)}
+.part{margin:22px 0 8px}
+.part-h{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.part-h .pn{font:600 12px/1 var(--mono);letter-spacing:1.4px;color:var(--amber-ink)}
+.part-h h3{margin:0;font-size:18px}
+.mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.mcard{display:block;text-decoration:none;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;transition:border-color .15s,transform .15s}
+.mcard:hover{border-color:var(--olive);transform:translateY(-1px)}
+.mcard .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mcard .num{font:600 12px/1 var(--mono);color:var(--muted)}
+.mcard .ttl{font-weight:600;margin:6px 0 4px;line-height:1.3}
+.mcard .sub{font-size:13.5px;color:var(--ink-2);line-height:1.45}
+.tag{font:600 10.5px/1 var(--mono);letter-spacing:.8px;text-transform:uppercase;padding:4px 7px;border-radius:5px;border:1px solid var(--line);color:var(--muted)}
+.tag.ready{background:var(--olive);color:var(--surface);border-color:var(--olive)}
+.tl{list-style:none;margin:14px 0 0;padding:0;position:relative}
+.tl::before{content:"";position:absolute;left:62px;top:6px;bottom:6px;width:2px;background:var(--line)}
+.tl li{display:grid;grid-template-columns:52px 1fr;gap:22px;padding:8px 0;position:relative}
+.tl li::before{content:"";position:absolute;left:57px;top:15px;width:12px;height:12px;border-radius:50%;background:var(--surface);border:2px solid var(--olive)}
+.tl li.k-llm::before{border-color:var(--s5)} .tl li.k-rl::before{border-color:var(--s2)} .tl li.k-learn::before{border-color:var(--s1)} .tl li.k-search::before{border-color:var(--olive)}
+.tl .yr{font:600 14px/1.6 var(--mono);color:var(--ink-2);text-align:right}
+.tl .ev b{font-weight:600}
+.tl .ev p{margin:2px 0 0;font-size:14.5px;color:var(--ink-2)}
+.tl .ev .lk{font-size:13px}
+.tl .ev .mod{font:500 11.5px var(--mono);color:var(--olive);margin-left:6px}
+
+/* ---------- module ---------- */
+.mhead{padding:40px 0 8px}
+.mhead .partline{font:600 12px/1.3 var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--amber-ink)}
+.mhead h1{margin-top:8px}
+.secnav{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-bottom:1px solid var(--line);margin:18px 0 0;padding:8px 0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin}
+@media (max-width:900px){.secnav{top:51px}}
+.secnav button{flex:none;border:1px solid transparent;background:none;border-radius:999px;padding:5px 11px;font:500 13px/1.2 var(--sans);color:var(--ink-2);cursor:pointer;display:flex;align-items:center;gap:6px}
+.secnav button:hover{background:var(--surface-2)}
+.secnav button.on{border-color:var(--line-2);background:var(--surface);color:var(--ink)}
+.secnav button .dot{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted)}
+.secnav button.done .dot{background:var(--olive);border-color:var(--olive)}
+.sec{padding:30px 0 10px;border-bottom:1px solid var(--line);scroll-margin-top:60px}
+@media (max-width:900px){.sec{scroll-margin-top:110px}}
+.sec-h{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.sec-h .no{font:600 12px/1 var(--mono);letter-spacing:1.4px;color:var(--amber-ink);text-transform:uppercase;flex:none}
+.sec-h h2{margin:0}
+.secdone{display:flex;align-items:center;gap:8px;margin:22px 0 10px;font-size:14px;color:var(--ink-2);cursor:pointer;user-select:none;width:max-content}
+.secdone input{width:17px;height:17px;accent-color:var(--olive)}
+.objectives{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--olive);border-radius:8px;padding:12px 16px;margin:18px 0}
+.objectives h4{margin:0 0 6px;font-size:14px;text-transform:uppercase;letter-spacing:1px;font-family:var(--mono);color:var(--olive)}
+.callout{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:16px 0;background:var(--surface);font-family:var(--sans);font-size:15.5px;line-height:1.6}
+.callout>b:first-child,.callout .ch{display:block;font:600 11.5px/1.4 var(--mono);letter-spacing:1.2px;text-transform:uppercase;margin-bottom:4px}
+.callout.key{border-left:4px solid var(--olive)} .callout.key .ch{color:var(--olive)}
+.callout.warn{border-left:4px solid var(--amber);background:color-mix(in srgb,var(--amber-soft) 55%,var(--surface))} .callout.warn .ch{color:var(--amber-ink)}
+.callout.repo{border-left:4px solid var(--s1)} .callout.repo .ch{color:var(--blue)}
+.callout.field{border-left:4px solid var(--s3)} .callout.field .ch{color:var(--good)}
+.callout.dig{border-style:dashed} .callout.dig .ch{color:var(--muted)}
+.callout p{margin:6px 0}
+.callout ul,.callout ol{margin:6px 0;padding-left:22px}
+.texd{display:block;overflow-x:auto;overflow-y:hidden;margin:14px 0;text-align:center;padding:2px 0}
+.tex-raw{font-family:var(--mono);font-size:14px;color:var(--ink-2)}
+table.tbl{border-collapse:collapse;width:100%;font:14.5px/1.45 var(--sans);margin:12px 0}
+.tbl th,.tbl td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-weight:600;color:var(--ink-2);font-size:13px;border-bottom:1.5px solid var(--line-2)}
+.tbl td.r,.tbl th.r{text-align:right;font-variant-numeric:tabular-nums}
+.tblwrap{overflow-x:auto}
+
+/* code */
+.codebox{position:relative;margin:14px 0}
+pre.code{margin:0;background:var(--code-bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font:13.5px/1.55 var(--mono);tab-size:4;color:var(--ink)}
+pre.code.tall{max-height:520px}
+.copybtn{position:absolute;top:8px;right:8px;opacity:.85}
+pre.code .k{color:var(--tok-k)} pre.code .s{color:var(--tok-s)} pre.code .c{color:var(--tok-c);font-style:italic} pre.code .n{color:var(--tok-n)} pre.code .f{color:var(--tok-f)} pre.code .b{color:var(--tok-b)} pre.code .d{color:var(--tok-n)}
+.filetag{display:inline-block;font:500 12px/1 var(--mono);color:var(--muted);margin:0 0 6px}
+
+/* buttons & controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 12px;font:500 14px/1.3 var(--sans);cursor:pointer;min-height:34px;transition:background .12s,border-color .12s}
+.btn:hover{background:var(--surface-2)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.primary{background:var(--olive);border-color:var(--olive);color:var(--surface)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn.ghost:hover{background:var(--surface-2)}
+.btn.small{min-height:28px;padding:3px 9px;font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:5px 11px;font:500 13.5px/1.3 var(--sans);cursor:pointer;color:var(--ink-2);min-height:32px}
+.seg button+button{border-left:1px solid var(--line-2)}
+.seg button.on{background:var(--olive);color:var(--surface)}
+input[type=range]{accent-color:var(--olive);width:100%}
+input[type=number],input[type=text],select,textarea{background:var(--surface);border:1px solid var(--line-2);border-radius:7px;padding:5px 9px;min-height:32px}
+textarea{width:100%;resize:vertical;font:15px/1.55 var(--sans);padding:10px 12px}
+.ctl{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--ink-2);min-width:0}
+.ctl .v{font:500 12.5px var(--mono);color:var(--ink)}
+.ctlrow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin:10px 0}
+.ctlrow>.ctl{flex:1 1 150px}
+
+/* widgets */
+.widget{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px 18px;margin:20px 0;box-shadow:var(--shadow);font-family:var(--sans)}
+.whead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.wtitle{font:600 16px/1.3 var(--sans)}
+.wno{font:600 11.5px/1 var(--mono);letter-spacing:1.2px;color:var(--amber-ink);text-transform:uppercase}
+.wdesc{font-size:14.5px;color:var(--ink-2);margin:0 0 10px;line-height:1.55}
+.wtry{font-size:14px;color:var(--ink-2);background:var(--surface-2);border-radius:8px;padding:9px 12px;margin-top:12px;line-height:1.55}
+.wtry b{color:var(--ink)}
+.stat{display:inline-flex;flex-direction:column;gap:1px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;min-width:92px;background:var(--bg)}
+.stat .l{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.stat .v{font:600 17px/1.3 var(--mono);font-variant-numeric:tabular-nums}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.wsplit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:720px){.wsplit{grid-template-columns:1fr}}
+.scrollx{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.log{font:12.5px/1.5 var(--mono);color:var(--ink-2);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:160px;overflow:auto;white-space:pre-wrap}
+
+/* charts */
+.chart{position:relative;width:100%}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart text{font:11.5px var(--sans);fill:var(--muted)}
+.chart .axl{font-size:12px;fill:var(--ink-2)}
+.chart .grid line{stroke:var(--grid);stroke-width:1}
+.chart .baseline{stroke:var(--base);stroke-width:1}
+.chart .dl{font:600 11.5px var(--sans);fill:var(--ink-2)}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line-2);border-radius:8px;padding:7px 10px;font:12.5px/1.45 var(--sans);color:var(--ink);box-shadow:var(--shadow);white-space:nowrap;z-index:5;transform:translate(-50%,calc(-100% - 10px))}
+.tip .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:baseline}
+.tip b{font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink-2);margin:4px 0 2px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.legend i.sq{height:10px;width:10px;border-radius:2px}
+
+/* drills, reveal, quiz */
+.drill{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:16px 0;background:var(--surface);font-family:var(--sans)}
+.drill .q{font-size:15.5px;line-height:1.6}
+.drill .q b.dn{font:600 12px var(--mono);color:var(--amber-ink);margin-right:6px;letter-spacing:.8px}
+.ansrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.ansrow input{width:150px;font-family:var(--mono)}
+.fb{font-size:14px;font-weight:500}
+.fb.ok{color:var(--good)} .fb.no{color:var(--bad)}
+.drill.solved{border-color:color-mix(in srgb,var(--good) 45%,var(--line))}
+details.reveal{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+details.reveal>summary{cursor:pointer;font:500 13.5px var(--sans);color:var(--blue);list-style:none;display:inline-flex;align-items:center;gap:6px}
+details.reveal>summary::-webkit-details-marker{display:none}
+details.reveal>summary::before{content:"\25B8";font-size:11px;transition:transform .15s}
+details.reveal[open]>summary::before{transform:rotate(90deg)}
+details.reveal .rv{padding:8px 2px 2px;font-size:15px;line-height:1.65}
+details.reveal.deep{border-top:0;padding-top:0}
+.quiz .qq{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0;background:var(--surface)}
+.quiz .qq p{margin:0 0 8px;font-weight:500}
+.quiz label.opt{display:flex;gap:9px;align-items:flex-start;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:15px;line-height:1.5}
+.quiz label.opt:hover{background:var(--surface-2)}
+.quiz label.opt input{margin-top:5px;accent-color:var(--olive)}
+.quiz label.opt.right{background:var(--good-soft)} .quiz label.opt.wrong{background:var(--bad-soft)}
+.quiz .why{font-size:14.5px;color:var(--ink-2);margin-top:8px;padding-left:10px;border-left:3px solid var(--line-2)}
+.notes .status{font-size:12.5px;color:var(--muted);margin-top:4px;min-height:1em}
+.tutor .ans{white-space:pre-wrap;font-size:15px;line-height:1.6;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;min-height:44px}
+.tutor .turn{margin-top:10px}
+.tutor .you{font-size:13px;color:var(--muted);margin-top:14px}
+.links{list-style:none;padding:0;margin:0}
+.links li{padding:9px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.5}
+.links li .why{display:block;font-size:13.5px;color:var(--ink-2)}
+.links .kind{font:600 10.5px/1 var(--mono);letter-spacing:.8px;text-transform:uppercase;color:var(--muted);margin-right:8px}
+.planned-box{margin:30px 0;padding:22px;border:1px dashed var(--line-2);border-radius:14px;background:var(--surface)}
+.loading{padding:60px 0;color:var(--muted)}
+
+/* boards */
+.board{touch-action:manipulation;user-select:none}
+.board .cell{cursor:pointer}
+.board .cell:hover rect.bg{stroke:var(--ink-2)!important;stroke-width:2.5px} .board .cell:focus-visible{outline:none} .board .cell:focus-visible rect.bg{stroke:var(--ink)!important;stroke-width:3px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div id="app">
+  <header id="topbar">
+    <button id="navbtn" class="btn small" aria-controls="nav" aria-expanded="false">&#9776; Modules</button>
+    <span class="brand-s">WarRoom Academy</span>
+  </header>
+  <div class="scrim" id="scrim"></div>
+  <aside id="nav" aria-label="Course navigation">
+    <div class="brand" id="brand" role="link" tabindex="0" aria-label="Course home">
+      <div class="logo">WR</div>
+      <div><div class="brand-t">WarRoom Academy</div><div class="brand-s">Game AI from minimax to LLMs</div></div>
+    </div>
+    <nav id="navlist"></nav>
+    <div class="navfoot">
+      <button id="themebtn" class="btn ghost small" type="button">Theme: auto</button>
+      <span id="savestate" class="muted small"></span>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="home" class="view page">
+      <section class="hero">
+        <div class="kicker">A course built around WarRoom-Net</div>
+        <h1>WarRoom Academy</h1>
+        <p class="lede">How machines learned to play games, from Shannon's 1950 chess paper to the language models that now plan, explain and write code. Every idea is something you can play with on the page, work out on paper, write in Python, and then find in your own repository.</p>
+        <div class="meta">
+          <span class="chip">5 parts &middot; 17 modules</span>
+          <span class="chip">Modules 1 to 3 ready</span>
+          <span class="chip">Python labs with checkers</span>
+          <span class="chip">Progress saved</span>
+        </div>
+        <div class="toc" id="hometoc">
+          <button class="chip" data-go="h-why">Why this course</button>
+          <button class="chip" data-go="h-you">Your starting point</button>
+          <button class="chip" data-go="h-how">How a module works</button>
+          <button class="chip" data-go="h-setup">Setup</button>
+          <button class="chip" data-go="h-road">Roadmap</button>
+          <button class="chip" data-go="h-time">Timeline</button>
+        </div>
+      </section>
+
+      <section id="h-why" class="sec">
+        <div class="sec-h"><span class="no">Briefing</span><h2>Why this course</h2></div>
+        <div class="prose">
+          <p>You are building WarRoom-Net, an AI that plays Command &amp; Conquer Generals: Zero Hour, with Claude and Gemini doing much of the typing. They know more vocabulary than you do. This course is not about catching up on vocabulary. It is about becoming the person in the room who can tell a sound idea from a confident wrong one, read the code the agents write, and build the important pieces yourself.</p>
+          <p>The course walks the history of game AI in the order the ideas were invented, because each idea was invented to fix the failure of the one before it:</p>
+          <ol>
+            <li><b>Search</b> (1950s&ndash;1990s). Look ahead through the moves and pick the best line. Strong when the game is small, the rules are known and you can simulate them quickly. Part I.</li>
+            <li><b>Learning an evaluation.</b> When you cannot search to the end, learn how good a position is: Samuel's checkers in 1959, TD-Gammon in 1992. The maths of learning is Part II.</li>
+            <li><b>Learning from people.</b> Copy what strong players did (behaviour cloning), then repair what copying gets wrong. This is where your bot lives today. Part III.</li>
+            <li><b>Learning from reward.</b> Self-play, policy gradients, PPO, leagues: AlphaGo Zero, OpenAI Five, AlphaStar. Part IV.</li>
+            <li><b>Language models.</b> The same next-token objective, scaled up until it plans, explains and writes code. Then turn it into the commander of your bot. Part V.</li>
+          </ol>
+          <p>Each module ends inside your own code, with the file and the line. When an agent proposes a change in your repository, you should recognise the idea, know its paper, and know what to measure.</p>
+        </div>
+      </section>
+
+      <section id="h-you" class="sec">
+        <div class="sec-h"><span class="no">Profile</span><h2>Your starting point</h2></div>
+        <p class="muted" style="margin-top:-4px">From your answers to the opening quiz.</p>
+        <div class="grid2">
+          <div class="card flat">
+            <h4>Already strong</h4>
+            <ul class="ticks">
+              <li>Multivariable calculus, gradient descent</li>
+              <li>Linear algebra and matrix computations</li>
+              <li>Probability, expectation, statistics</li>
+              <li>Derivatives, the chain rule, logs and exponentials. Some of this is rusty, so every module re-derives the maths it uses.</li>
+            </ul>
+          </div>
+          <div class="card flat">
+            <h4>You answered correctly</h4>
+            <ul class="ticks">
+              <li>What gradient descent does</li>
+              <li>Covariate shift (why a copied policy drifts off the data)</li>
+              <li>A critic predicts the expected outcome</li>
+              <li>Temperature near 0 means greedy</li>
+              <li>Attention, and next-token prediction</li>
+            </ul>
+          </div>
+          <div class="card flat">
+            <h4>Two misses to fix first</h4>
+            <ul class="ticks miss">
+              <li><b>Cross-entropy.</b> If the true order gets probability 0.01, the loss is &minus;ln&nbsp;0.01 &asymp; 4.6, not 0.99. Module 3.</li>
+              <li><b>MCTS</b> is not a hand-coded strategy. It is search that adds look-ahead by playing games out, and it learns where to look. Module 2.</li>
+            </ul>
+          </div>
+          <div class="card flat">
+            <h4>Coding, goals, time</h4>
+            <ul class="ticks">
+              <li>Coding is at tutorial level, so the labs start with small functions and a checker that names exactly what is wrong. By Part IV you write a PPO loop.</li>
+              <li>Goals: direct the agents, build it yourself, understand LLMs deeply, and the master's and career.</li>
+              <li>Sittings of three hours or more. Each module is built for several sittings.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout key" style="margin-top:16px">
+          <span class="ch">Your question from the quiz</span>
+          <p>&ldquo;How do we get variation in build orders while still having a sensible build? If it picks an option that is not the top, it goes through with it; the next option's probability is based on what it chose before.&rdquo;</p>
+          <p>Your guess is exactly right, and it has a name: <b>autoregressive sampling</b>. Each choice is conditioned on everything chosen before, plus the plan <i>z</i>, so a less likely first pick still leads to a coherent build. You get variety from sampling and coherence from conditioning. Transformers are cheap at decision time because of the <b>KV cache</b>: past steps are computed once and reused. Module 8 builds this for memory and Module 14 builds it in full.</p>
+        </div>
+      </section>
+
+      <section id="h-how" class="sec">
+        <div class="sec-h"><span class="no">Method</span><h2>How a module works</h2></div>
+        <p class="prose" style="margin-bottom:14px">Every module has the same nine sections. Work them in order the first time. Each ends with a <b>Mark done</b> box, and your progress is saved: in your account when you own this page, otherwise on this device.</p>
+        <div class="secgrid">
+          <div><b>1 &middot; Briefing</b><span>Why it matters for WarRoom-Net, and what you will be able to do afterwards.</span></div>
+          <div><b>2 &middot; Intel</b><span>The ideas, with the maths written out step by step.</span></div>
+          <div><b>3 &middot; Sandbox</b><span>Interactive widgets. Play with the idea until it is obvious.</span></div>
+          <div><b>4 &middot; Paper drill</b><span>Pen-and-paper problems with instant answer checks and worked solutions.</span></div>
+          <div><b>5 &middot; Field lab</b><span>A Python file with TODOs and a checker. You write the code, and <span class="inl">check</span> shows what passes.</span></div>
+          <div><b>6 &middot; Your base</b><span>Where the idea lives in your repository, by file and line.</span></div>
+          <div><b>7 &middot; Command</b><span>How to direct Claude and Gemini on this topic: good requests and red flags.</span></div>
+          <div><b>8 &middot; Debrief</b><span>A quiz with explanations, your notes, and a tutor you can ask.</span></div>
+          <div><b>9 &middot; Archives</b><span>Papers, websites and videos for going further.</span></div>
+        </div>
+      </section>
+
+      <section id="h-setup" class="sec">
+        <div class="sec-h"><span class="no">Setup</span><h2>Setup, once</h2></div>
+        <ol class="steps prose">
+          <li><b>Python.</b> Your system Python 3.11 already has numpy and matplotlib. That covers every lab up to Module 4. Module 5 adds PyTorch in a separate course environment. Never install anything into <span class="inl">C:\WarRoomBot\venv</span>: that is the bot's environment.</li>
+          <li><b>A course folder outside the repository</b>, so nothing you write lands in WarRoom. In PowerShell:
+            <div data-code="ps">mkdir C:\Users\you\academy
+cd C:\Users\you\academy</div></li>
+          <li><b>Each Field lab has a Download button</b> that saves a .zip. Extract it into the course folder (right-click, then Extract All) and run the checker:
+            <div data-code="ps">python m1_search.py check</div>
+            If <span class="inl">python</span> is not found, use <span class="inl">py -3.11</span> instead.</li>
+          <li><b>An editor beside the page.</b> VS Code with the Python extension works well. Keep this course and your editor side by side.</li>
+          <li><b>When you are stuck</b>, every module ends with an <i>Ask the tutor</i> box. It sends your question and the module's text to Claude. Ask it for hints before solutions.</li>
+        </ol>
+      </section>
+
+      <section id="h-road" class="sec">
+        <div class="sec-h"><span class="no">Roadmap</span><h2>Five parts, seventeen modules</h2></div>
+        <p class="prose">Modules 1 to 3 are ready, and Module 4 is next. The rest are planned in detail and will be built in later sessions; open one to see its plan.</p>
+        <div id="roadmap"></div>
+      </section>
+
+      <section id="h-time" class="sec" style="border-bottom:0">
+        <div class="sec-h"><span class="no">Timeline</span><h2>Seventy-five years of game AI, and the maths it rests on</h2></div>
+        <p class="prose">The ideas this course teaches, in the order they appeared. Filter by thread. The module tag shows where each one is taught.</p>
+        <div class="toc" id="tlfilters"></div>
+        <ol class="tl" id="timeline"></ol>
+      </section>
+    </div>
+
+    <div id="mod" class="view page" hidden></div>
+  </main>
+</div>
+
+<script src="core.js"></script>
+<script src="charts.js"></script>
+<script src="ui.js"></script>
+<script src="games.js"></script>
+<script src="m1a.js"></script>
+<script src="m1b.js"></script>
+<script src="m1w.js"></script>
+<script src="m1tree.js"></script>
+<script src="m1c4.js"></script>
+<script src="m1lab.js"></script>
+<script src="m1lab2.js"></script>
+<script src="m2a.js"></script>
+<script src="m2b.js"></script>
+<script src="m2w.js"></script>
+<script src="m2w2.js"></script>
+<script src="m2w3.js"></script>
+<script src="m2lab.js"></script>
+<script src="m2lab2.js"></script>
+<script src="m3a.js"></script>
+<script src="m3b.js"></script>
+<script src="m3c.js"></script>
+<script src="m3w.js"></script>
+<script src="m3w2.js"></script>
+<script src="m3lab.js"></script>
+<script src="m3lab2.js"></script>

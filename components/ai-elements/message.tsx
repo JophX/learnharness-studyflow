@@ -382,6 +382,9 @@ export const MessageResponse = memo(
         components={mdComponents}
         plugins={streamdownPlugins}
         remend={streamdownRemend}
+        // Repairing unfinished markdown is for text still arriving. A finished message is shown as written: a lone
+        // `*` ("RRT* path planner") is a character, and the repair closed it with a stray `*` at the end (10 Nov).
+        parseIncompleteMarkdown={props.isAnimating === true}
         {...props}
       >
         {content}
